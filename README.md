@@ -1,4 +1,4 @@
-# Keepr — Developer Secrets Vault
+# Keepr Developer Secrets Vault
 
 > A local-first, zero-cloud desktop secrets manager for developers. Designed with an open-source cryptographic core, zero server dependencies, and strict process-isolation execution.
 
