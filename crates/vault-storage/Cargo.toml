@@ -1,0 +1,17 @@
+[package]
+name = "vault-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+vault-common.workspace = true
+vault-crypto.workspace = true
+vault-core.workspace = true
+vault-platform.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

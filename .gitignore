@@ -1,0 +1,68 @@
+# ==============================================================================
+# DevVault Git Ignore Policy
+# ==============================================================================
+
+# 1. DevVault Sensitive Files & Vault Containers (CRITICAL: NEVER COMMIT)
+*.devvault
+*.devvault.tmp.*
+*.devvault.old.*
+*.bak
+*.key
+*.keyfile
+*.secret
+devvault-backup*
+
+# 2. Plaintext Environment & Secret Files (CRITICAL: NEVER COMMIT)
+.env
+.env.*
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+!.env.example
+
+# 3. Rust Build Artifacts
+target/
+**/*.rs.bk
+*.pdb
+*.ilk
+*.exp
+
+# 4. Property Testing & Fuzzing Regressions
+*.proptest-regressions
+proptest-regressions/
+fuzz/corpus/
+fuzz/artifacts/
+
+# 5. OS Generated Files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# 6. IDEs & Editors
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+*~
+
+# 7. Tauri & Node.js Artifacts (Future Frontend)
+node_modules/
+dist/
+build/
+.npm/
+.yarn/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
