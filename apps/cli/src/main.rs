@@ -12,9 +12,9 @@ use vault_storage::StorageEngine;
 
 #[derive(Parser)]
 #[command(name = "vault")]
-#[command(author = "DevVault Security Team")]
+#[command(author = "Keepr Security Team")]
 #[command(version = "0.1.0")]
-#[command(about = "DevVault: Local-First Developer Secrets Vault", long_about = None)]
+#[command(about = "Keepr: Local-First Developer Secrets Vault", long_about = None)]
 struct Cli {
     #[arg(short, long, global = true)]
     vault_file: Option<PathBuf>,
