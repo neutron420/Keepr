@@ -107,7 +107,7 @@ function BrandMark({ className }: { className?: string }) {
     <span
       aria-hidden="true"
       className={cn(
-        "bg-sidebar-primary text-sidebar-primary-foreground flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md",
+        "flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md shadow-xs",
         className,
       )}
     >
