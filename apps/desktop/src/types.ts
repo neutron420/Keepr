@@ -23,6 +23,7 @@ export interface Project {
   created_at: number;
   updated_at: number;
   environments: string[];
+  env_counts?: Record<string, number>;
   secret_count: number;
 }
 

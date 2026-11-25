@@ -1,14 +1,20 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import {
-  X,
-  Shield,
-  Key,
-  RefreshCw,
-  HardDrive,
-  CheckCircle2,
-  AlertTriangle,
-  Info,
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  CheckCircle2Icon,
+  HardDriveIcon,
+  InfoIcon,
+  KeyIcon,
+  RefreshCwIcon,
+  ShieldIcon,
 } from "lucide-react";
+import { toast } from "sonner";
+import { KeeprCardModal } from "./KeeprPatternCard";
+import { KeeprButtonGroup } from "./KeeprButtonGroup";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { VaultStatus } from "../types";
 import { api } from "../api";
 
@@ -27,54 +33,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [tab, setTab] = useState<"security" | "backup" | "info">("security");
 
-  // Change password state
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [pwdLoading, setPwdLoading] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
   const [pwdSuccess, setPwdSuccess] = useState(false);
 
-  // Recovery code state
+  const [confirmRotate, setConfirmRotate] = useState(false);
   const [newRecoveryCode, setNewRecoveryCode] = useState<string | null>(null);
   const [recLoading, setRecLoading] = useState(false);
 
-  // Backup state
   const [backupPath, setBackupPath] = useState<string | null>(null);
   const [backupLoading, setBackupLoading] = useState(false);
 
-  if (!isOpen) return null;
+  const oldPwdId = useId();
+  const newPwdId = useId();
+  const confirmPwdId = useId();
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPwdError(null);
     if (newPassword !== confirmPassword) {
-      return alert("New passwords do not match");
+      setPwdError("New passwords do not match.");
+      return;
     }
     if (newPassword.length < 12) {
-      return alert("New password must be at least 12 characters");
+      setPwdError("New password must be at least 12 characters.");
+      return;
     }
 
     try {
       setPwdLoading(true);
       await api.changePassword(oldPassword, newPassword);
       setPwdSuccess(true);
+      toast.success("Master password rotated cleanly");
       setOldPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setTimeout(() => setPwdSuccess(false), 4000);
       onRefreshStatus();
     } catch (err) {
-      alert("Password change failed: " + err);
+      setPwdError("Password change failed: " + err);
     } finally {
       setPwdLoading(false);
     }
   };
 
   const handleRotateRecovery = async () => {
-    if (
-      !confirm(
-        "Are you sure you want to rotate your emergency recovery code? The old recovery code will be permanently invalidated."
-      )
-    ) {
+    if (!confirmRotate) {
+      setConfirmRotate(true);
       return;
     }
 
@@ -82,9 +90,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setRecLoading(true);
       const code = await api.rotateRecoveryCode();
       setNewRecoveryCode(code);
+      setConfirmRotate(false);
+      toast.success("Emergency recovery key rotated");
       onRefreshStatus();
     } catch (err) {
-      alert("Failed to rotate recovery code: " + err);
+      toast.error("Failed to rotate recovery code: " + err);
     } finally {
       setRecLoading(false);
     }
@@ -95,157 +105,192 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setBackupLoading(true);
       const path = await api.createBackup();
       setBackupPath(path);
+      toast.success("Encrypted snapshot created");
     } catch (err) {
-      alert("Backup failed: " + err);
+      toast.error("Backup failed: " + err);
     } finally {
       setBackupLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200/90 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Shield className="w-4 h-4 text-slate-700" />
-            <h2 className="text-sm font-bold text-slate-900">Vault Settings & Security</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 transition-colors p-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <KeeprCardModal
+      isOpen={isOpen}
+      onClose={onClose}
+      badgeIcon={<ShieldIcon aria-hidden="true" />}
+      badgeLabel="Vault Security"
+      title="Settings & Key Rotation"
+      description="Manage master password wrapping, 256-bit recovery keys, and offline snapshots."
+      maxWidthClass="max-w-2xl"
+    >
+      <div className="flex flex-col gap-4">
+        <div className="flex justify-center">
+          <KeeprButtonGroup
+            ariaLabel="Settings sections"
+            size="sm"
+            items={[
+              {
+                id: "security",
+                label: "Credentials & Keys",
+                tooltip: "Rotate master password or 256-bit emergency recovery code",
+                icon: <KeyIcon aria-hidden="true" />,
+                pressed: tab === "security",
+                onClick: () => setTab("security"),
+              },
+              {
+                id: "backup",
+                label: "Encrypted Backups",
+                tooltip: "Create portable authenticated offline .bak snapshots",
+                icon: <HardDriveIcon aria-hidden="true" />,
+                pressed: tab === "backup",
+                onClick: () => setTab("backup"),
+              },
+              {
+                id: "info",
+                label: "Architecture",
+                tooltip: "Inspect cipher suite, KDF parameters & local container path",
+                icon: <InfoIcon aria-hidden="true" />,
+                pressed: tab === "info",
+                onClick: () => setTab("info"),
+              },
+            ]}
+          />
         </div>
 
-        {/* Tab Selector */}
-        <div className="px-6 pt-3 border-b border-slate-100 flex gap-4 text-xs font-medium bg-slate-50/50">
-          <button
-            onClick={() => setTab("security")}
-            className={`pb-2.5 transition-all border-b-2 ${
-              tab === "security"
-                ? "border-slate-900 text-slate-900 font-bold"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            Credentials & Keys
-          </button>
-          <button
-            onClick={() => setTab("backup")}
-            className={`pb-2.5 transition-all border-b-2 ${
-              tab === "backup"
-                ? "border-slate-900 text-slate-900 font-bold"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            Encrypted Backups
-          </button>
-          <button
-            onClick={() => setTab("info")}
-            className={`pb-2.5 transition-all border-b-2 ${
-              tab === "info"
-                ? "border-slate-900 text-slate-900 font-bold"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            Architecture & Privacy
-          </button>
-        </div>
-
-        {/* Tab Body */}
-        <div className="p-6 overflow-y-auto text-xs space-y-5">
+        <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1 text-xs">
           {tab === "security" && (
             <>
-              {/* Change Password */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 rounded-xl border bg-slate-50 p-4">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Key className="w-4 h-4 text-slate-700" />
-                    <h3 className="font-bold text-slate-900">Change Master Password</h3>
+                    <KeyIcon className="size-4 text-slate-700" aria-hidden="true" />
+                    <h2 className="font-semibold text-slate-900">Change Master Password</h2>
                   </div>
-                  <span className="text-[10px] text-slate-400 font-mono">
-                    Zero Payload Re-encryption (Fast & Safe)
+                  <span className="text-muted-foreground font-mono text-[10px]">
+                    Zero Payload Re-encryption
                   </span>
                 </div>
 
-                <form onSubmit={handleChangePassword} className="flex flex-col gap-3 mt-1">
-                  <input
-                    type="password"
-                    required
-                    placeholder="Current Master Password"
-                    value={oldPassword}
-                    onChange={(e) => setOldPassword(e.target.value)}
-                    className="bg-white border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none rounded-xl px-3.5 py-2.5 text-slate-900 transition-all"
-                  />
-                  <div className="grid grid-cols-2 gap-3">
-                    <input
+                <form onSubmit={handleChangePassword} className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor={oldPwdId}>Current Master Password</Label>
+                    <Input
+                      id={oldPwdId}
+                      name="currentPassword"
                       type="password"
                       required
-                      placeholder="New Master Password (min 12 chars)"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="bg-white border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none rounded-xl px-3.5 py-2.5 text-slate-900 transition-all"
-                    />
-                    <input
-                      type="password"
-                      required
-                      placeholder="Confirm New Master Password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="bg-white border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none rounded-xl px-3.5 py-2.5 text-slate-900 transition-all"
+                      autoComplete="current-password"
+                      placeholder="Current master password"
+                      value={oldPassword}
+                      onChange={(e) => setOldPassword(e.target.value)}
+                      className="h-9 bg-white"
                     />
                   </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor={newPwdId}>New Password (min 12 chars)</Label>
+                      <Input
+                        id={newPwdId}
+                        name="newPassword"
+                        type="password"
+                        required
+                        minLength={12}
+                        autoComplete="new-password"
+                        placeholder="New password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="h-9 bg-white"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor={confirmPwdId}>Confirm New Password</Label>
+                      <Input
+                        id={confirmPwdId}
+                        name="confirmNewPassword"
+                        type="password"
+                        required
+                        minLength={12}
+                        autoComplete="new-password"
+                        placeholder="Confirm new password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        className="h-9 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {pwdError && (
+                    <p role="status" aria-live="polite" className="text-destructive text-xs font-medium">
+                      {pwdError}
+                    </p>
+                  )}
 
                   <div className="flex items-center justify-between pt-1">
-                    {pwdSuccess && (
-                      <span className="text-emerald-700 flex items-center gap-1 text-[11px] font-medium">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Master password updated successfully!</span>
+                    {pwdSuccess ? (
+                      <span
+                        role="status"
+                        className="flex items-center gap-1 text-xs font-medium text-emerald-700"
+                      >
+                        <CheckCircle2Icon className="size-3.5 text-emerald-600" aria-hidden="true" />
+                        Master password updated!
                       </span>
+                    ) : (
+                      <span />
                     )}
-                    <button
-                      type="submit"
-                      disabled={pwdLoading}
-                      className="ml-auto px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-all shadow-sm"
-                    >
+                    <Button type="submit" disabled={pwdLoading}>
                       {pwdLoading ? "Updating..." : "Update Password"}
-                    </button>
+                      <ArrowRightIcon aria-hidden="true" />
+                    </Button>
                   </div>
                 </form>
               </div>
 
-              {/* Emergency Recovery Code Rotation */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
-                <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 rounded-xl border bg-slate-50 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <RefreshCw className="w-4 h-4 text-emerald-600" />
-                    <h3 className="font-bold text-slate-900">
-                      Emergency Recovery Code
-                    </h3>
+                    <RefreshCwIcon className="size-4 text-emerald-600" aria-hidden="true" />
+                    <h2 className="font-semibold text-slate-900">Emergency Recovery Code</h2>
                   </div>
-                  <button
-                    onClick={handleRotateRecovery}
-                    disabled={recLoading}
-                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-medium transition-all text-xs shadow-sm"
-                  >
-                    {recLoading ? "Rotating..." : "Rotate Recovery Code"}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {confirmRotate && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setConfirmRotate(false)}
+                      >
+                        Cancel
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant={confirmRotate ? "destructive" : "outline"}
+                      size="sm"
+                      onClick={handleRotateRecovery}
+                      disabled={recLoading}
+                    >
+                      {recLoading
+                        ? "Rotating..."
+                        : confirmRotate
+                          ? "Confirm Rotation"
+                          : "Rotate Recovery Code"}
+                    </Button>
+                  </div>
                 </div>
 
-                <p className="text-slate-600 text-[11px] leading-relaxed">
-                  The 256-bit emergency recovery key provides cryptographic backup access in case
-                  the master password is forgotten. Rotating it rewraps the vault DEK with a fresh
-                  key and revokes all previous codes.
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  {confirmRotate
+                    ? "Confirming revokes all previous emergency recovery codes and rewraps your vault DEK with a fresh 256-bit code."
+                    : "The 256-bit emergency recovery key restores access if your master password is forgotten."}
                 </p>
 
                 {newRecoveryCode && (
-                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-                      <AlertTriangle className="w-4 h-4 text-amber-600" />
-                      <span>NEW EMERGENCY RECOVERY CODE GENERATED (SAVE SAFELY OFFLINE):</span>
+                  <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-amber-900">
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      <AlertTriangleIcon className="size-4 text-amber-600" aria-hidden="true" />
+                      <span>Save this new recovery code safely offline:</span>
                     </div>
-                    <code className="p-3 rounded-lg bg-white border border-amber-200 font-mono text-sm tracking-widest text-slate-900 select-all text-center font-bold">
+                    <code className="rounded-lg border border-amber-200 bg-white p-2.5 text-center font-mono text-sm font-bold tracking-widest text-slate-900 select-all">
                       {newRecoveryCode}
                     </code>
                   </div>
@@ -255,33 +300,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {tab === "backup" && (
-            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col gap-4">
+            <div className="flex flex-col gap-4 rounded-xl border bg-slate-50 p-4">
               <div className="flex items-center gap-2">
-                <HardDrive className="w-4 h-4 text-slate-700" />
-                <h3 className="font-bold text-slate-900">Encrypted Vault Snapshots</h3>
+                <HardDriveIcon className="size-4 text-slate-700" aria-hidden="true" />
+                <h2 className="font-semibold text-slate-900">Encrypted Vault Snapshots</h2>
               </div>
 
-              <p className="text-slate-600 text-xs leading-relaxed">
-                Creates an encrypted `.bak` snapshot of the active vault container file.
-                The snapshot contains the exact ciphertext, Argon2id salts, and headers,
-                making it safely portable to external offline storage without exposing plaintext.
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                Creates an authenticated `.bak` copy of the active encrypted container with
+                Argon2id salts and AEAD headers intact for safe offline archival.
               </p>
 
-              <button
-                onClick={handleCreateBackup}
-                disabled={backupLoading}
-                className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium transition-all shadow-md shadow-slate-900/10"
-              >
-                {backupLoading ? "Creating Backup..." : "Create Encrypted Snapshot Now"}
-              </button>
+              <Button type="button" onClick={handleCreateBackup} disabled={backupLoading} className="w-fit">
+                {backupLoading ? "Creating Backup..." : "Create Encrypted Snapshot"}
+                <ArrowRightIcon aria-hidden="true" />
+              </Button>
 
               {backupPath && (
-                <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex flex-col gap-1 text-[11px]">
-                  <span className="font-semibold flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    Snapshot saved successfully:
+                <div className="flex flex-col gap-1 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <CheckCircle2Icon className="size-3.5 text-emerald-600" aria-hidden="true" />
+                    Snapshot saved:
                   </span>
-                  <code className="text-[10px] font-mono text-slate-700 select-all break-all">
+                  <code className="font-mono text-[11px] break-all text-slate-700 select-all">
                     {backupPath}
                   </code>
                 </div>
@@ -290,36 +331,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {tab === "info" && (
-            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col gap-3">
+            <div className="flex flex-col gap-3 rounded-xl border bg-slate-50 p-4">
               <div className="flex items-center gap-2">
-                <Info className="w-4 h-4 text-slate-700" />
-                <h3 className="font-bold text-slate-900">Cryptographic Specifications</h3>
+                <InfoIcon className="size-4 text-slate-700" aria-hidden="true" />
+                <h2 className="font-semibold text-slate-900">Cryptographic Specifications</h2>
               </div>
 
-              <div className="space-y-2 text-[11px] text-slate-600">
-                <div className="flex justify-between py-1.5 border-b border-slate-200">
-                  <span className="font-medium text-slate-700">Symmetric Encryption</span>
-                  <span className="font-mono text-slate-900">XChaCha20-Poly1305 (24-byte nonce)</span>
+              <div className="divide-y text-xs text-slate-600">
+                <div className="flex justify-between gap-2 py-2">
+                  <span className="font-medium text-slate-700">Symmetric Cipher</span>
+                  <span className="font-mono text-slate-900">XChaCha20-Poly1305</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-slate-200">
+                <div className="flex justify-between gap-2 py-2">
                   <span className="font-medium text-slate-700">Key Derivation</span>
-                  <span className="font-mono text-slate-900">Argon2id (64MB RAM, t=3, p=4)</span>
+                  <span className="font-mono text-slate-900">Argon2id (64MB, t=3, p=4)</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-slate-200">
+                <div className="flex justify-between gap-2 py-2">
                   <span className="font-medium text-slate-700">Key Hierarchy</span>
-                  <span className="font-mono text-slate-900">HKDF-SHA256 with Domain AAD</span>
+                  <span className="font-mono text-slate-900">HKDF-SHA256 + Domain AAD</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-slate-200">
-                  <span className="font-medium text-slate-700">Storage Engine</span>
-                  <span className="font-mono text-slate-900">Single Local File (`.devvault`)</span>
+                <div className="flex justify-between gap-2 py-2">
+                  <span className="font-medium text-slate-700">Cloud / Telemetry</span>
+                  <span className="font-mono font-bold text-emerald-700">Zero Cloud / Offline</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-slate-200">
-                  <span className="font-medium text-slate-700">Cloud / Network</span>
-                  <span className="font-mono text-emerald-700 font-bold">Zero Cloud / Offline-Only</span>
-                </div>
-                <div className="flex justify-between py-1.5">
-                  <span className="font-medium text-slate-700">Vault File Path</span>
-                  <span className="font-mono text-slate-800 truncate max-w-xs select-all">
+                <div className="flex justify-between gap-2 py-2">
+                  <span className="font-medium text-slate-700">Vault Path</span>
+                  <span className="max-w-xs truncate font-mono text-slate-800 select-all">
                     {status?.vault_path}
                   </span>
                 </div>
@@ -328,16 +365,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-100 flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition-all text-xs"
-          >
+        <div className="flex justify-end pt-1">
+          <Button type="button" variant="outline" onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </KeeprCardModal>
   );
 };

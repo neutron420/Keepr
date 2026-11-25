@@ -1,7 +1,13 @@
-import React, { useState, useEffect } from "react";
-import { X, KeyRound, Sparkles } from "lucide-react";
+import React, { useEffect, useId, useState } from "react";
+import { ArrowRightIcon, KeyRoundIcon, SparklesIcon } from "lucide-react";
+import { KeeprCardModal } from "./KeeprPatternCard";
 import { SecretSummary } from "../types";
 import { api } from "../api";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 interface SecretModalProps {
   isOpen: boolean;
@@ -30,8 +36,15 @@ export const SecretModal: React.FC<SecretModalProps> = ({
   const [isSecret, setIsSecret] = useState(true);
   const [category, setCategory] = useState("API Key");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const keyInputId = useId();
+  const valueInputId = useId();
+  const categoryId = useId();
+  const maskedCheckboxId = useId();
 
   useEffect(() => {
+    setError(null);
     if (editingSecret) {
       setKey(editingSecret.key);
       setIsSecret(editingSecret.is_secret);
@@ -50,8 +63,6 @@ export const SecretModal: React.FC<SecretModalProps> = ({
     }
   }, [editingSecret, isOpen, projectName, envName]);
 
-  if (!isOpen) return null;
-
   const handleGenerateSecret = () => {
     const chars =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_!@#$%^&*()";
@@ -66,123 +77,133 @@ export const SecretModal: React.FC<SecretModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!key.trim()) return alert("Key is required");
-    onSave(key.trim(), value, isSecret, category || undefined);
+    const trimmedKey = key.trim();
+    if (!trimmedKey) {
+      setError("Variable key is required.");
+      document.getElementById(keyInputId)?.focus();
+      return;
+    }
+    setError(null);
+    onSave(trimmedKey, value, isSecret, category || undefined);
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200/90 shadow-2xl overflow-hidden flex flex-col">
-        {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
-              <KeyRound className="w-4 h-4" />
-            </div>
-            <h2 className="text-sm font-bold text-slate-900">
-              {editingSecret ? `Edit Secret: ${editingSecret.key}` : "New Secret Variable"}
-            </h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 transition-colors p-1"
-          >
-            <X className="w-4 h-4" />
-          </button>
+    <KeeprCardModal
+      isOpen={isOpen}
+      onClose={onClose}
+      badgeIcon={<KeyRoundIcon aria-hidden="true" />}
+      badgeLabel={editingSecret ? "Edit Variable" : "New Variable"}
+      title={editingSecret ? `Update ${editingSecret.key}` : "Add Environment Variable"}
+      description={`Project: ${projectName} · Environment: ${envName}`}
+      maxWidthClass="max-w-lg"
+    >
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={keyInputId}>
+            Variable Key <span aria-hidden="true">*</span>
+          </Label>
+          <Input
+            id={keyInputId}
+            name="secretKey"
+            type="text"
+            required
+            autoFocus={!editingSecret}
+            disabled={Boolean(editingSecret)}
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-invalid={Boolean(error)}
+            placeholder="e.g. DATABASE_URL, STRIPE_SECRET_KEY"
+            value={key}
+            onChange={(e) => {
+              setKey(e.target.value.toUpperCase().replace(/\s+/g, "_"));
+              if (error) setError(null);
+            }}
+            className="h-9 font-mono"
+          />
+          {error && (
+            <p role="status" aria-live="polite" className="text-destructive text-xs font-medium">
+              {error}
+            </p>
+          )}
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-4 text-xs">
-          {/* Key input */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-slate-700 font-semibold">Variable Key</label>
-            <input
-              type="text"
-              required
-              disabled={Boolean(editingSecret)}
-              placeholder="e.g. DATABASE_URL, STRIPE_SECRET_KEY"
-              value={key}
-              onChange={(e) => setKey(e.target.value.toUpperCase().replace(/\s+/g, "_"))}
-              className="bg-slate-50 border border-slate-200 focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none rounded-xl px-3.5 py-2.5 text-slate-900 font-mono disabled:opacity-50 transition-all"
-            />
-          </div>
-
-          {/* Value input */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-slate-700 font-semibold">Value</label>
-              <button
-                type="button"
-                onClick={handleGenerateSecret}
-                className="flex items-center gap-1 text-[11px] text-amber-700 hover:text-amber-800 font-semibold"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                <span>Generate 32-char Random Secret</span>
-              </button>
-            </div>
-            <textarea
-              rows={4}
-              required
-              placeholder={loading ? "Loading plaintext..." : "Enter secret value..."}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              className="bg-slate-50 border border-slate-200 focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none rounded-xl px-3.5 py-2.5 text-slate-900 font-mono resize-none transition-all"
-            />
-          </div>
-
-          {/* Category & Type row */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-slate-700 font-semibold">Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="bg-slate-50 border border-slate-200 focus:bg-white focus:border-amber-500 focus:outline-none rounded-xl px-3.5 py-2 text-slate-700"
-              >
-                <option value="API Key">API Key</option>
-                <option value="Database">Database</option>
-                <option value="Authentication">Authentication</option>
-                <option value="Cloud">Cloud / AWS / GCP</option>
-                <option value="Payment">Payment / Stripe</option>
-                <option value="Config">Configuration</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-
-            <div className="flex flex-col gap-1.5 justify-end pb-1">
-              <label className="flex items-center gap-2 cursor-pointer text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isSecret}
-                  onChange={(e) => setIsSecret(e.target.checked)}
-                  className="rounded border-slate-300 text-amber-600 focus:ring-0 bg-white"
-                />
-                <span className="font-semibold">Masked Secret</span>
-              </label>
-              <span className="text-[10px] text-slate-400">
-                Masked by default in UI to prevent shoulder surfing.
-              </span>
-            </div>
-          </div>
-
-          {/* Action buttons */}
-          <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
-            <button
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor={valueInputId}>
+              Value <span aria-hidden="true">*</span>
+            </Label>
+            <Button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition-all"
+              variant="ghost"
+              size="xs"
+              onClick={handleGenerateSecret}
+              className="text-amber-700 hover:text-amber-800"
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium shadow-md shadow-slate-900/10 transition-all"
-            >
-              Save Secret
-            </button>
+              <SparklesIcon aria-hidden="true" className="size-3.5 text-amber-500" />
+              Generate 32-char Secret
+            </Button>
           </div>
-        </form>
-      </div>
-    </div>
+          <Textarea
+            id={valueInputId}
+            name="secretValue"
+            rows={4}
+            required
+            autoFocus={Boolean(editingSecret)}
+            placeholder={loading ? "Loading plaintext..." : "Enter secret value..."}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="min-h-24 resize-y font-mono text-xs"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={categoryId}>Category</Label>
+            <select
+              id={categoryId}
+              name="category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-lg border px-2.5 text-sm outline-none focus-visible:ring-3"
+            >
+              <option value="API Key">API Key</option>
+              <option value="Database">Database</option>
+              <option value="Authentication">Authentication</option>
+              <option value="Cloud">Cloud / AWS / GCP</option>
+              <option value="Payment">Payment / Stripe</option>
+              <option value="Config">Configuration</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div className="flex flex-col justify-end gap-1 pb-0.5">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={maskedCheckboxId}
+                checked={isSecret}
+                onCheckedChange={(checked) => setIsSecret(checked === true)}
+              />
+              <Label htmlFor={maskedCheckboxId} className="cursor-pointer">
+                Masked Secret
+              </Label>
+            </div>
+            <span className="text-muted-foreground text-xs">
+              Hidden by default in table views.
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit">
+            Save Secret
+            <ArrowRightIcon aria-hidden="true" />
+          </Button>
+        </div>
+      </form>
+    </KeeprCardModal>
   );
 };

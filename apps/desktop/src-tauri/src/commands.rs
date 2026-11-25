@@ -1,6 +1,6 @@
 use crate::state::{AppState, LatencySnapshot};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -93,6 +93,7 @@ pub struct ProjectDto {
     pub created_at: u64,
     pub updated_at: u64,
     pub environments: Vec<String>,
+    pub env_counts: BTreeMap<String, usize>,
     pub secret_count: usize,
 }
 
@@ -301,6 +302,11 @@ pub fn get_projects(state: State<'_, AppState>) -> Result<Vec<ProjectDto>, Strin
             .map(|p| {
                 let mut env_names: Vec<String> = p.environments.keys().cloned().collect();
                 env_names.sort();
+                let mut env_counts = BTreeMap::new();
+                for name in &env_names {
+                    let count = p.environments.get(name).map(|v| v.len()).unwrap_or(0);
+                    env_counts.insert(name.clone(), count);
+                }
                 let total_secrets: usize = p.environments.values().map(|v| v.len()).sum();
 
                 ProjectDto {
@@ -310,6 +316,7 @@ pub fn get_projects(state: State<'_, AppState>) -> Result<Vec<ProjectDto>, Strin
                     created_at: p.created_at,
                     updated_at: p.updated_at,
                     environments: env_names,
+                    env_counts,
                     secret_count: total_secrets,
                 }
             })

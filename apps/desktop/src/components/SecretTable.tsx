@@ -12,9 +12,16 @@ import {
   Search,
   KeyRound,
   Tag,
+  Laptop,
+  FlaskConical,
+  ShieldCheck,
+  Layers,
 } from "lucide-react";
 import { SecretSummary, Project } from "../types";
 import { api } from "../api";
+import { KeeprPatternCard } from "./KeeprPatternCard";
+import { KeeprButtonGroup, type KeeprButtonGroupItem } from "./KeeprButtonGroup";
+import { Button } from "@/components/ui/button";
 
 interface SecretTableProps {
   project: Project;
@@ -88,11 +95,53 @@ export const SecretTable: React.FC<SecretTableProps> = ({
     }
   };
 
+  const getEnvMeta = (env: string): KeeprButtonGroupItem => {
+    const label = env.charAt(0).toUpperCase() + env.slice(1);
+    if (env === "development") {
+      return {
+        id: env,
+        label,
+        tooltip: "Local development secrets & configuration values",
+        icon: <Laptop aria-hidden="true" />,
+        pressed: activeEnv === env,
+        onClick: () => onSelectEnv(env),
+      };
+    }
+    if (env === "staging") {
+      return {
+        id: env,
+        label,
+        tooltip: "Pre-release staging environment variables",
+        icon: <FlaskConical aria-hidden="true" />,
+        pressed: activeEnv === env,
+        onClick: () => onSelectEnv(env),
+      };
+    }
+    if (env === "production") {
+      return {
+        id: env,
+        label,
+        tooltip: "Production credentials and live deployment keys",
+        icon: <ShieldCheck aria-hidden="true" />,
+        pressed: activeEnv === env,
+        onClick: () => onSelectEnv(env),
+      };
+    }
+    return {
+      id: env,
+      label,
+      tooltip: `Custom '${env}' environment variables`,
+      icon: <Layers aria-hidden="true" />,
+      pressed: activeEnv === env,
+      onClick: () => onSelectEnv(env),
+    };
+  };
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-white">
       {/* Top action bar: Project header & Env Tabs */}
       <div className="p-5 border-b border-slate-200 bg-white flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
               <span>{project.name}</span>
@@ -104,54 +153,42 @@ export const SecretTable: React.FC<SecretTableProps> = ({
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onImportEnv}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 text-xs font-medium transition-all shadow-sm"
-            >
-              <Upload className="w-3.5 h-3.5 text-slate-600" />
-              <span>Import .env</span>
-            </button>
-
-            <button
-              onClick={onExportEnv}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 text-xs font-medium transition-all shadow-sm"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-600" />
-              <span>Export .env</span>
-            </button>
-
-            <button
-              onClick={onAddSecret}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-md shadow-slate-900/10 transition-all"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Variable</span>
-            </button>
-          </div>
+          <KeeprButtonGroup
+            ariaLabel="Environment actions"
+            size="sm"
+            items={[
+              {
+                id: "import-env",
+                label: "Import .env",
+                tooltip: `Parse and encrypt .env entries into '${activeEnv}'`,
+                icon: <Upload aria-hidden="true" />,
+                onClick: onImportEnv,
+              },
+              {
+                id: "export-env",
+                label: "Export .env",
+                tooltip: `Export '${activeEnv}' variables in .env format`,
+                icon: <Download aria-hidden="true" />,
+                onClick: onExportEnv,
+              },
+              {
+                id: "add-variable",
+                label: "Add Variable",
+                tooltip: `Create a new variable in '${activeEnv}'`,
+                icon: <Plus aria-hidden="true" />,
+                onClick: onAddSecret,
+              },
+            ]}
+          />
         </div>
 
         {/* Environment tabs & Search row */}
-        <div className="flex items-center justify-between gap-4">
-          {/* Environments */}
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
-            {project.environments.map((env) => {
-              const active = activeEnv === env;
-              return (
-                <button
-                  key={env}
-                  onClick={() => onSelectEnv(env)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all capitalize ${
-                    active
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-500 hover:text-slate-900"
-                  }`}
-                >
-                  {env}
-                </button>
-              );
-            })}
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <KeeprButtonGroup
+            ariaLabel="Project environments"
+            size="sm"
+            items={project.environments.map(getEnvMeta)}
+          />
 
           {/* Search & Category Filter */}
           <div className="flex items-center gap-2">
@@ -187,32 +224,21 @@ export const SecretTable: React.FC<SecretTableProps> = ({
       {/* Secret list table */}
       <div className="flex-1 overflow-y-auto p-5">
         {filteredSecrets.length === 0 ? (
-          <div className="h-64 border border-dashed border-slate-200 rounded-2xl flex flex-col items-center justify-center gap-3 p-6 text-center bg-slate-50/50">
-            <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-400">
-              <KeyRound className="w-6 h-6 text-amber-500" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-slate-800">
-                No environment variables in '{activeEnv}'
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                Add keys manually or import existing .env configuration files.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 mt-2">
-              <button
-                onClick={onAddSecret}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-all shadow-sm"
-              >
-                Add Secret
-              </button>
-              <button
-                onClick={onImportEnv}
-                className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium transition-all shadow-sm"
-              >
-                Import .env
-              </button>
-            </div>
+          <div className="flex items-center justify-center py-8">
+            <KeeprPatternCard
+              className="max-w-sm shadow-sm"
+              badgeIcon={<KeyRound aria-hidden="true" />}
+              badgeLabel="Environment"
+              title={`No variables in '${activeEnv}'`}
+              description="Add encrypted keys manually or import an existing .env configuration file."
+              ctaLabel="Add Secret"
+              onCtaClick={onAddSecret}
+              secondaryCta={
+                <Button type="button" variant="outline" onClick={onImportEnv}>
+                  Import .env
+                </Button>
+              }
+            />
           </div>
         ) : (
           <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
@@ -248,31 +274,15 @@ export const SecretTable: React.FC<SecretTableProps> = ({
 
                       {/* Value (masked or revealed) */}
                       <td className="py-3.5 px-5 font-mono">
-                        <div className="flex items-center gap-2 max-w-md">
-                          <span
-                            className={`truncate ${
-                              isRevealed
-                                ? "text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md font-semibold select-all"
-                                : "text-slate-400 tracking-wider"
-                            }`}
-                          >
-                            {isRevealed ? revealedKeys[s.key] : s.masked_value}
-                          </span>
-
-                          {s.is_secret && (
-                            <button
-                              onClick={() => handleToggleReveal(s)}
-                              className="text-slate-400 hover:text-slate-700 transition-colors p-1"
-                              title={isRevealed ? "Hide value" : "Reveal plaintext"}
-                            >
-                              {isRevealed ? (
-                                <EyeOff className="w-3.5 h-3.5" />
-                              ) : (
-                                <Eye className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          )}
-                        </div>
+                        <span
+                          className={`block max-w-md truncate ${
+                            isRevealed
+                              ? "text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md font-semibold select-all"
+                              : "text-slate-400 tracking-wider"
+                          }`}
+                        >
+                          {isRevealed ? revealedKeys[s.key] : s.masked_value}
+                        </span>
                       </td>
 
                       {/* Category */}
@@ -289,42 +299,67 @@ export const SecretTable: React.FC<SecretTableProps> = ({
 
                       {/* Actions */}
                       <td className="py-3.5 px-5 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            onClick={() => handleCopySecret(s)}
-                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors"
-                            title="Copy secret (clears from clipboard in 30s)"
-                          >
-                            {isCopied ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-
-                          <button
-                            onClick={() => onEditSecret(s)}
-                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors"
-                            title="Edit"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-
-                          <button
-                            onClick={() => {
-                              if (
-                                confirm(
-                                  `Are you sure you want to delete secret '${s.key}'?`
-                                )
-                              ) {
-                                onDeleteSecret(s.key);
-                              }
-                            }}
-                            className="p-1.5 rounded-lg hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="flex items-center justify-end">
+                          <KeeprButtonGroup
+                            ariaLabel={`Actions for ${s.key}`}
+                            size="icon-sm"
+                            items={[
+                              ...(s.is_secret
+                                ? [
+                                    {
+                                      id: "reveal",
+                                      ariaLabel: isRevealed
+                                        ? `Hide ${s.key}`
+                                        : `Reveal ${s.key}`,
+                                      tooltip: isRevealed
+                                        ? "Mask plaintext value"
+                                        : "Reveal decrypted plaintext",
+                                      icon: isRevealed ? (
+                                        <EyeOff aria-hidden="true" />
+                                      ) : (
+                                        <Eye aria-hidden="true" />
+                                      ),
+                                      pressed: isRevealed,
+                                      onClick: () => handleToggleReveal(s),
+                                    },
+                                  ]
+                                : []),
+                              {
+                                id: "copy",
+                                ariaLabel: `Copy ${s.key}`,
+                                tooltip: "Copy decrypted value to clipboard",
+                                icon: isCopied ? (
+                                  <Check className="text-emerald-600" aria-hidden="true" />
+                                ) : (
+                                  <Copy aria-hidden="true" />
+                                ),
+                                onClick: () => handleCopySecret(s),
+                              },
+                              {
+                                id: "edit",
+                                ariaLabel: `Edit ${s.key}`,
+                                tooltip: "Edit value, category, or masking",
+                                icon: <Edit2 aria-hidden="true" />,
+                                onClick: () => onEditSecret(s),
+                              },
+                              {
+                                id: "delete",
+                                ariaLabel: `Delete ${s.key}`,
+                                tooltip: "Remove variable from environment",
+                                icon: <Trash2 aria-hidden="true" />,
+                                className: "hover:text-rose-600",
+                                onClick: () => {
+                                  if (
+                                    confirm(
+                                      `Are you sure you want to delete secret '${s.key}'?`
+                                    )
+                                  ) {
+                                    onDeleteSecret(s.key);
+                                  }
+                                },
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

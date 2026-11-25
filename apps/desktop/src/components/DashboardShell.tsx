@@ -9,6 +9,9 @@ import {
   EChartsLatencyAreaChart,
 } from "./VaultCharts";
 import { SecretTable } from "./SecretTable";
+import { ProjectsDataGrid } from "./ProjectsDataGrid";
+import { KeeprPatternCard } from "./KeeprPatternCard";
+import { KeeprButtonGroup } from "./KeeprButtonGroup";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -19,8 +22,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,9 +63,11 @@ import {
   FileTextIcon,
   FolderIcon,
   FolderPlus,
+  HardDriveIcon,
   KeyRoundIcon,
   LayersIcon,
   LayoutDashboardIcon,
+  LockIcon,
   LogOutIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -611,19 +615,68 @@ export function DashboardShell({
 
             <div className="ml-auto flex items-center gap-2">
               {cliCopiedNotice ? (
-                <span className="hidden rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] text-emerald-700 lg:inline-flex">
+                <span className="hidden rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-[11px] text-emerald-700 xl:inline-flex">
                   Copied: {cliCopiedNotice}
                 </span>
               ) : null}
-              <Button variant="outline" size="sm" onClick={onOpenAudit}>
-                Audit
-              </Button>
-              <Button variant="outline" size="sm" onClick={onOpenSettings}>
-                Backup
-              </Button>
-              <Button variant="outline" size="sm" onClick={onLock}>
-                Lock
-              </Button>
+              <KeeprButtonGroup
+                ariaLabel="Workspace sections"
+                size="sm"
+                className="hidden md:flex"
+                items={[
+                  {
+                    id: "overview",
+                    label: "Overview",
+                    tooltip: "Projects DataGrid, analytics charts & quick metrics",
+                    icon: <LayoutDashboardIcon aria-hidden="true" />,
+                    pressed: activeSection === "overview",
+                    onClick: () => setActiveSection("overview"),
+                  },
+                  {
+                    id: "secrets",
+                    label: "Secrets",
+                    tooltip: "Inspect and manage variables for the selected project",
+                    icon: <KeyRoundIcon aria-hidden="true" />,
+                    pressed: activeSection === "secrets",
+                    onClick: () => setActiveSection("secrets"),
+                  },
+                  {
+                    id: "telemetry",
+                    label: "Telemetry",
+                    tooltip: "Live vault crypto latency and growth benchmarks",
+                    icon: <BarChart3Icon aria-hidden="true" />,
+                    pressed: activeSection === "telemetry",
+                    onClick: () => setActiveSection("telemetry"),
+                  },
+                ]}
+              />
+              <KeeprButtonGroup
+                ariaLabel="Vault security actions"
+                size="sm"
+                items={[
+                  {
+                    id: "audit",
+                    label: "Audit",
+                    tooltip: "Verify DEVV framing, headers & AEAD integrity",
+                    icon: <ShieldCheckIcon aria-hidden="true" />,
+                    onClick: onOpenAudit,
+                  },
+                  {
+                    id: "backup",
+                    label: "Backup",
+                    tooltip: "Manage password rotation, recovery keys & snapshots",
+                    icon: <HardDriveIcon aria-hidden="true" />,
+                    onClick: onOpenSettings,
+                  },
+                  {
+                    id: "lock",
+                    label: "Lock",
+                    tooltip: "Lock vault session immediately (Ctrl+L)",
+                    icon: <LockIcon aria-hidden="true" />,
+                    onClick: onLock,
+                  },
+                ]}
+              />
             </div>
           </header>
 
@@ -631,26 +684,30 @@ export function DashboardShell({
             {(activeSection === "overview" || activeSection === "telemetry") && (
               <>
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Card size="sm">
-                    <CardHeader>
-                      <CardDescription>Sealed Secrets</CardDescription>
-                      <CardTitle>{totalSecrets}</CardTitle>
-                    </CardHeader>
-                  </Card>
-                  <Card size="sm">
-                    <CardHeader>
-                      <CardDescription>Encryption Coverage</CardDescription>
-                      <CardTitle>{coveragePct}%</CardTitle>
-                    </CardHeader>
-                  </Card>
-                  <Card size="sm">
-                    <CardHeader>
-                      <CardDescription>Container Revision</CardDescription>
-                      <CardTitle>
-                        Gen #{vaultGen} ({containerSize})
-                      </CardTitle>
-                    </CardHeader>
-                  </Card>
+                  <KeeprPatternCard
+                    className="shadow-xs"
+                    contentClassName="gap-2.5 p-5"
+                    badgeIcon={<KeyRoundIcon aria-hidden="true" />}
+                    badgeLabel="Sealed Secrets"
+                    title={String(totalSecrets)}
+                    description="Encrypted keys protected across active environments."
+                  />
+                  <KeeprPatternCard
+                    className="shadow-xs"
+                    contentClassName="gap-2.5 p-5"
+                    badgeIcon={<ShieldCheckIcon aria-hidden="true" />}
+                    badgeLabel="Encryption Coverage"
+                    title={`${coveragePct}%`}
+                    description="Sealed offline with XChaCha20-Poly1305 AEAD."
+                  />
+                  <KeeprPatternCard
+                    className="shadow-xs"
+                    contentClassName="gap-2.5 p-5"
+                    badgeIcon={<ArchiveIcon aria-hidden="true" />}
+                    badgeLabel="Container Revision"
+                    title={`Gen #${vaultGen} (${containerSize})`}
+                    description="Current vault revision and encrypted payload size."
+                  />
                 </div>
 
                 <div className="mt-3 grid gap-3 lg:grid-cols-3">
@@ -664,6 +721,22 @@ export function DashboardShell({
                     <EChartsBenchmarkAreaChart metrics={metrics} />
                   </Card>
                 </div>
+
+                {activeSection === "overview" && (
+                  <div className="mt-3">
+                    <ProjectsDataGrid
+                      projects={projects}
+                      selectedProject={selectedProject}
+                      onSelectProject={onSelectProject}
+                      onOpenProjectSecrets={(p) => {
+                        onSelectProject(p);
+                        setActiveSection("secrets");
+                      }}
+                      onNewProject={onNewProject}
+                      onDeleteProject={onDeleteProject}
+                    />
+                  </div>
+                )}
               </>
             )}
 
@@ -689,19 +762,17 @@ export function DashboardShell({
                     onSecretActivity={onSecretActivity}
                   />
                 ) : (
-                  <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-                    <div className="mb-3 flex size-12 items-center justify-center rounded-2xl border bg-slate-50">
-                      <FolderPlus className="size-6 text-amber-500" />
-                    </div>
-                    <h2 className="text-sm font-semibold text-foreground">No Projects Found</h2>
-                    <p className="text-muted-foreground mt-1 mb-4 max-w-sm text-xs">
-                      Create your first project to organize environment variables and developer
-                      secrets.
-                    </p>
-                    <Button size="sm" onClick={onNewProject}>
-                      Create Project
-                    </Button>
-                  </CardContent>
+                  <div className="flex items-center justify-center p-6">
+                    <KeeprPatternCard
+                      className="max-w-sm shadow-sm"
+                      badgeIcon={<FolderPlus aria-hidden="true" />}
+                      badgeLabel="Workspace"
+                      title="No Projects Found"
+                      description="Create your first project to organize environment variables and developer secrets."
+                      ctaLabel="Create Project"
+                      onCtaClick={onNewProject}
+                    />
+                  </div>
                 )}
               </Card>
             )}

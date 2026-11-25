@@ -84,6 +84,11 @@
   code, pre, .font-mono {
     font-family: var(--font-mono);
   }
+  /* Hide Edge/WebView2 native reveal icon so custom password toggles never double up */
+  input[type="password"]::-ms-reveal,
+  input[type="password"]::-ms-clear {
+    display: none;
+  }
 }
 
 /* Custom modern light scrollbars */
@@ -109,4 +114,26 @@
   background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+/* Native <dialog> modal top-layer and backdrop containment (modern-web-guidance) */
+dialog.keepr-dialog {
+  margin: auto;
+  padding: 1rem;
+  border: 0;
+  background: transparent;
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+  color: inherit;
+}
+
+dialog.keepr-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.keepr-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(4px);
 }

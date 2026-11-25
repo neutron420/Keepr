@@ -2,9 +2,11 @@
 
 import { useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Terminal, X } from "lucide-react";
+import { ArrowRightIcon, BookOpenIcon, Terminal } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BackgroundCubesGrid } from "@/components/ui/background-cubes-grid";
+import { KeeprCardModal } from "./KeeprPatternCard";
+import { Button } from "@/components/ui/button";
 
 // Brand paths from simple-icons (CC0), viewBox 0 0 24 24.
 const ICONS = {
@@ -181,81 +183,69 @@ export function BackgroundCubesGridDemo({
         onOpenDocs={() => setDocsOpen(true)}
       />
 
-      {docsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden text-left">
-            <div className="px-6 py-4 border-b border-neutral-100 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <img src="/logo.png" alt="Keepr" className="w-6 h-6 rounded-md object-cover" />
-                <h2 className="text-sm font-semibold text-[#111]">How Keepr Works</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDocsOpen(false)}
-                className="text-neutral-400 hover:text-neutral-700 p-1 rounded-lg transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <KeeprCardModal
+        isOpen={docsOpen}
+        onClose={() => setDocsOpen(false)}
+        badgeIcon={<BookOpenIcon aria-hidden="true" />}
+        badgeLabel="Documentation"
+        title="How Keepr Works"
+        description="Local-first secrets protection powered by Argon2id and XChaCha20-Poly1305."
+        maxWidthClass="max-w-lg"
+      >
+        <div className="space-y-4 text-xs leading-relaxed text-neutral-600">
+          <div>
+            <h2 className="mb-1 font-semibold text-[#111]">
+              1. Single Encrypted Local Container
+            </h2>
+            <p>
+              All projects, environments, and secrets live inside a single binary container (
+              <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[#111]">
+                vault.devvault
+              </code>
+              ) sealed with Argon2id key derivation and XChaCha20-Poly1305 AEAD encryption.
+            </p>
+          </div>
+          <div>
+            <h2 className="mb-1 font-semibold text-[#111]">2. Zero Plaintext on Disk</h2>
+            <p>
+              Inject variables straight into child process memory using the Keepr CLI without ever
+              writing an unencrypted{" "}
+              <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-[#111]">
+                .env
+              </code>{" "}
+              file:
+            </p>
+            <pre className="mt-2 overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-50 p-2.5 font-mono text-[11px] text-[#111]">
+              vault run --project my-app --env development -- npm run dev
+            </pre>
+          </div>
+          <div>
+            <h2 className="mb-1 font-semibold text-[#111]">3. Emergency Recovery Key</h2>
+            <p>
+              During setup you receive a 256-bit recovery code. Save it offline so you can recover
+              access even if you forget your master password.
+            </p>
+          </div>
 
-            <div className="p-6 space-y-4 text-xs text-neutral-600 leading-relaxed">
-              <div>
-                <h3 className="font-semibold text-[#111] mb-1">1. Single Encrypted Local Container</h3>
-                <p>
-                  All projects, environments, and secrets live inside a single binary container (
-                  <code className="px-1 py-0.5 rounded bg-neutral-100 text-[#111] font-mono">
-                    vault.devvault
-                  </code>
-                  ) sealed with Argon2id key derivation and XChaCha20-Poly1305 AEAD encryption.
-                </p>
-              </div>
-              <div>
-                <h3 className="font-semibold text-[#111] mb-1">2. Zero Plaintext on Disk</h3>
-                <p>
-                  Inject variables straight into child process memory using the Keepr CLI without
-                  ever writing an unencrypted{" "}
-                  <code className="px-1 py-0.5 rounded bg-neutral-100 text-[#111] font-mono">
-                    .env
-                  </code>{" "}
-                  file:
-                </p>
-                <pre className="mt-2 p-2.5 rounded-xl bg-neutral-50 border border-neutral-200 font-mono text-[11px] text-[#111] overflow-x-auto">
-                  vault run --project my-app --env development -- npm run dev
-                </pre>
-              </div>
-              <div>
-                <h3 className="font-semibold text-[#111] mb-1">3. Emergency Recovery Key</h3>
-                <p>
-                  During setup you receive a 256-bit recovery code. Save it offline so you can
-                  recover access even if you forget your master password.
-                </p>
-              </div>
-            </div>
-
-            <div className="px-6 py-3.5 border-t border-neutral-100 bg-neutral-50/70 flex items-center justify-end gap-2">
-              <button
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setDocsOpen(false)}>
+              Close
+            </Button>
+            {onStart && (
+              <Button
                 type="button"
-                onClick={() => setDocsOpen(false)}
-                className="px-4 py-2 rounded-full text-xs font-medium text-neutral-600 hover:bg-neutral-200/60 transition-colors"
+                onClick={() => {
+                  setDocsOpen(false);
+                  onStart();
+                }}
               >
-                Close
-              </button>
-              {onStart && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDocsOpen(false);
-                    onStart();
-                  }}
-                  className="px-4 py-2 rounded-full bg-[#111] hover:bg-neutral-800 text-white text-xs font-medium transition-colors"
-                >
-                  Create your vault
-                </button>
-              )}
-            </div>
+                {vaultExists ? "Sign in to vault" : "Create your vault"}
+                <ArrowRightIcon aria-hidden="true" />
+              </Button>
+            )}
           </div>
         </div>
-      )}
+      </KeeprCardModal>
     </div>
   );
 }
