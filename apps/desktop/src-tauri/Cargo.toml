@@ -1,0 +1,22 @@
+[package]
+name = "keepr-desktop"
+version = "0.1.0"
+edition = "2021"
+authors = ["Keepr Security Team"]
+license = "Apache-2.0"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+vault-common = { workspace = true }
+vault-crypto = { workspace = true }
+vault-core = { workspace = true }
+vault-storage = { workspace = true }
+vault-session = { workspace = true }
+vault-platform = { workspace = true }
+parking_lot = "0.12"
+uuid = { workspace = true }

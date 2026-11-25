@@ -8,6 +8,7 @@ members = [
     "crates/vault-session",
     "crates/vault-platform",
     "apps/cli",
+    "apps/desktop/src-tauri",
     "tests/integration",
 ]
 

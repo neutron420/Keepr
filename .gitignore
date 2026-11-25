@@ -1,15 +1,17 @@
 # ==============================================================================
-# DevVault Git Ignore Policy
+# Keepr Git Ignore Policy
 # ==============================================================================
 
-# 1. DevVault Sensitive Files & Vault Containers (CRITICAL: NEVER COMMIT)
+# 1. Keepr Sensitive Files & Vault Containers (CRITICAL: NEVER COMMIT)
 *.devvault
 *.devvault.tmp.*
 *.devvault.old.*
+*.devvault.*.bak
 *.bak
 *.key
 *.keyfile
 *.secret
+keepr-backup*
 devvault-backup*
 
 # 2. Plaintext Environment & Secret Files (CRITICAL: NEVER COMMIT)
@@ -21,20 +23,40 @@ devvault-backup*
 .env.production.local
 !.env.example
 
-# 3. Rust Build Artifacts
+# 3. Rust & Cargo Build Artifacts
 target/
+**/target/
 **/*.rs.bk
 *.pdb
 *.ilk
 *.exp
 
-# 4. Property Testing & Fuzzing Regressions
+# 4. Tauri Desktop Framework Artifacts
+**/src-tauri/target/
+**/src-tauri/gen/
+**/.tauri/
+
+# 5. Node.js, Frontend & Bundler Artifacts
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+build/
+**/build/
+.npm/
+.yarn/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 6. Property Testing & Fuzzing Regressions
 *.proptest-regressions
 proptest-regressions/
 fuzz/corpus/
 fuzz/artifacts/
 
-# 5. OS Generated Files
+# 7. Operating System Generated Files
 Thumbs.db
 ehthumbs.db
 Desktop.ini
@@ -43,7 +65,7 @@ $RECYCLE.BIN/
 .AppleDouble
 .LSOverride
 
-# 6. IDEs & Editors
+# 8. IDEs & Code Editors
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
@@ -55,14 +77,3 @@ $RECYCLE.BIN/
 *.swp
 *.swo
 *~
-
-# 7. Tauri & Node.js Artifacts (Future Frontend)
-node_modules/
-dist/
-build/
-.npm/
-.yarn/
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
