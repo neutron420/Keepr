@@ -46,7 +46,6 @@ interface SettingsPageProps {
   activeTab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   onRefreshStatus: () => void;
-  onOpenAudit: () => void;
   onLock: () => void;
 }
 
@@ -78,7 +77,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   activeTab,
   onTabChange,
   onRefreshStatus,
-  onOpenAudit,
   onLock,
 }) => {
   const baseId = useId();
@@ -1160,30 +1158,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           <Card size="sm" className="shadow-xs">
             <CardHeader className="border-b pb-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="bg-muted flex size-7 shrink-0 items-center justify-center rounded-lg border">
-                    <InfoIcon className="text-foreground size-3.5" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <CardTitle>
-                      <h2 className="text-sm font-semibold">Container Storage &amp; Audit</h2>
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                      File location, format metadata, and integrity check.
-                    </CardDescription>
-                  </div>
+              <div className="flex items-center gap-2">
+                <span className="bg-muted flex size-7 shrink-0 items-center justify-center rounded-lg border">
+                  <InfoIcon className="text-foreground size-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <CardTitle>
+                    <h2 className="text-sm font-semibold">Container Storage &amp; Details</h2>
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    File location, format metadata, and status.
+                  </CardDescription>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={onOpenAudit}
-                >
-                  <ShieldCheckIcon aria-hidden="true" />
-                  Verify Integrity
-                </Button>
               </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 pt-1">

@@ -62,7 +62,6 @@ import {
   ChevronsUpDownIcon,
   CopyIcon,
   CreditCardIcon,
-  FileTextIcon,
   FolderIcon,
   FolderPlus,
   HardDriveIcon,
@@ -75,13 +74,12 @@ import {
   SettingsIcon,
   ShieldCheckIcon,
   Trash2Icon,
-  UserIcon,
 } from "lucide-react";
 
 export type DashboardSection = "overview" | "secrets" | "telemetry" | "settings";
 
 interface NavItem {
-  id: DashboardSection | "audit";
+  id: DashboardSection;
   label: string;
   icon: ReactNode;
   badge?: number;
@@ -106,7 +104,6 @@ interface DashboardShellProps {
   onSecretActivity: () => void;
   onRefreshStatus: () => void;
   onLock: () => void;
-  onOpenAudit: () => void;
 }
 
 function BrandMark({ className }: { className?: string }) {
@@ -139,13 +136,11 @@ function WorkspaceSwitcher({
   status,
   projectsCount,
   onNewProject,
-  onOpenAudit,
   onOpenSettings,
 }: {
   status: VaultStatus | null;
   projectsCount: number;
   onNewProject: () => void;
-  onOpenAudit: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
 }) {
   return (
@@ -193,10 +188,6 @@ function WorkspaceSwitcher({
                 <PlusIcon aria-hidden="true" />
                 New project
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={onOpenAudit}>
-                <ShieldCheckIcon aria-hidden="true" />
-                Integrity audit
-              </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -208,16 +199,12 @@ function WorkspaceSwitcher({
 function WorkspaceNav({
   activeSection,
   totalVariables,
-  vaultGeneration,
   onSelectSection,
-  onOpenAudit,
   onOpenSettings,
 }: {
   activeSection: DashboardSection;
   totalVariables: number;
-  vaultGeneration: number;
   onSelectSection: (section: DashboardSection) => void;
-  onOpenAudit: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
 }) {
   const navItems: NavItem[] = [
@@ -236,12 +223,6 @@ function WorkspaceNav({
       id: "telemetry",
       label: "Analytics",
       icon: <BarChart3Icon aria-hidden="true" />,
-    },
-    {
-      id: "audit",
-      label: "Integrity Audit",
-      badge: vaultGeneration > 0 ? vaultGeneration : undefined,
-      icon: <FileTextIcon aria-hidden="true" />,
     },
     {
       id: "settings",
@@ -265,9 +246,7 @@ function WorkspaceNav({
                       href="#"
                       onClick={(e) => {
                         e.preventDefault();
-                        if (item.id === "audit") {
-                          onOpenAudit();
-                        } else if (item.id === "settings") {
+                        if (item.id === "settings") {
                           onOpenSettings();
                         } else {
                           onSelectSection(item.id);
@@ -404,14 +383,12 @@ function AccountMenu({
   status,
   projectsCount,
   secretsCount,
-  onOpenAudit,
   onOpenSettings,
   onLock,
 }: {
   status: VaultStatus | null;
   projectsCount: number;
   secretsCount: number;
-  onOpenAudit: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
   onLock: () => void;
 }) {
@@ -470,10 +447,6 @@ function AccountMenu({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem onClick={onOpenAudit}>
-                <UserIcon aria-hidden="true" />
-                Integrity Audit
-              </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onOpenSettings("backup")}>
                 <CreditCardIcon aria-hidden="true" />
                 Backup &amp; Recovery
@@ -517,7 +490,6 @@ export function DashboardShell({
   onSecretActivity,
   onRefreshStatus,
   onLock,
-  onOpenAudit,
 }: DashboardShellProps) {
   const [activeSection, setActiveSection] = useState<DashboardSection>("overview");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("security");
@@ -573,7 +545,6 @@ export function DashboardShell({
               status={status}
               projectsCount={projects.length}
               onNewProject={onNewProject}
-              onOpenAudit={onOpenAudit}
               onOpenSettings={handleOpenSettings}
             />
           </SidebarHeader>
@@ -582,9 +553,7 @@ export function DashboardShell({
             <WorkspaceNav
               activeSection={activeSection}
               totalVariables={totalVars}
-              vaultGeneration={vaultGen}
               onSelectSection={setActiveSection}
-              onOpenAudit={onOpenAudit}
               onOpenSettings={handleOpenSettings}
             />
             <ProjectNav
@@ -605,7 +574,6 @@ export function DashboardShell({
               status={status}
               projectsCount={projects.length}
               secretsCount={secrets.length}
-              onOpenAudit={onOpenAudit}
               onOpenSettings={handleOpenSettings}
               onLock={onLock}
             />
@@ -696,13 +664,6 @@ export function DashboardShell({
                 size="sm"
                 items={[
                   {
-                    id: "audit",
-                    label: "Audit",
-                    tooltip: "Verify DEVV framing, headers & AEAD integrity",
-                    icon: <ShieldCheckIcon aria-hidden="true" />,
-                    onClick: onOpenAudit,
-                  },
-                  {
                     id: "backup",
                     label: "Backup",
                     tooltip: "Manage password rotation, recovery keys & snapshots",
@@ -785,7 +746,6 @@ export function DashboardShell({
                 activeTab={settingsTab}
                 onTabChange={setSettingsTab}
                 onRefreshStatus={onRefreshStatus}
-                onOpenAudit={onOpenAudit}
                 onLock={onLock}
               />
             )}

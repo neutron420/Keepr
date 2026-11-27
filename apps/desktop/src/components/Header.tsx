@@ -3,7 +3,6 @@ import {
   Lock,
   HardDrive,
   Settings,
-  ShieldCheck,
   Clock,
 } from "lucide-react";
 import { VaultStatus } from "../types";
@@ -12,7 +11,6 @@ interface HeaderProps {
   status: VaultStatus | null;
   onLock: () => void;
   onOpenSettings: () => void;
-  onOpenAudit: () => void;
   onOpenBackup: () => void;
 }
 
@@ -20,7 +18,6 @@ export const Header: React.FC<HeaderProps> = ({
   status,
   onLock,
   onOpenSettings,
-  onOpenAudit,
   onOpenBackup,
 }) => {
   const [timeLeft, setTimeLeft] = useState<number>(900); // 15 mins default
@@ -70,15 +67,6 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="font-mono text-slate-700 font-medium">Auto-lock: {formatTime(timeLeft)}</span>
           </div>
         )}
-
-        <button
-          onClick={onOpenAudit}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 hover:text-slate-900 text-xs font-medium transition-all shadow-sm"
-          title="Verify Cryptographic Integrity"
-        >
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Integrity Audit</span>
-        </button>
 
         <button
           onClick={onOpenBackup}

@@ -9,7 +9,6 @@ import OnboardingView from "./components/OnboardingView";
 import { SecretModal } from "./components/SecretModal";
 import { ProjectModal } from "./components/ProjectModal";
 import { EnvImportExportModal } from "./components/EnvImportExportModal";
-import { AuditModal } from "./components/AuditModal";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 
 type PendingDelete =
@@ -28,7 +27,6 @@ export const App: React.FC = () => {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
 
   // Modals
-  const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [isSecretModalOpen, setIsSecretModalOpen] = useState(false);
   const [editingSecret, setEditingSecret] = useState<SecretSummary | null>(null);
@@ -46,7 +44,6 @@ export const App: React.FC = () => {
     setIsSecretModalOpen(false);
     setIsProjectModalOpen(false);
     setIsImportExportOpen(false);
-    setIsAuditOpen(false);
     setPendingDelete(null);
   }, []);
 
@@ -335,7 +332,6 @@ export const App: React.FC = () => {
         onSecretActivity={loadMetrics}
         onRefreshStatus={refreshStatus}
         onLock={handleLock}
-        onOpenAudit={() => setIsAuditOpen(true)}
       />
 
       {/* Modals */}
@@ -369,11 +365,6 @@ export const App: React.FC = () => {
           refreshStatus();
           loadMetrics();
         }}
-      />
-
-      <AuditModal
-        isOpen={isAuditOpen}
-        onClose={() => setIsAuditOpen(false)}
       />
 
       <ConfirmDialog
