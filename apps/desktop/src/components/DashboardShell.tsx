@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { DashboardMetrics, Project, SecretSummary, VaultStatus } from "../types";
 import {
@@ -12,6 +13,7 @@ import { SecretTable } from "./SecretTable";
 import { ProjectsDataGrid } from "./ProjectsDataGrid";
 import { KeeprPatternCard } from "./KeeprPatternCard";
 import { KeeprButtonGroup } from "./KeeprButtonGroup";
+import { SettingsPage, type SettingsTab } from "./SettingsPage";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -65,20 +67,21 @@ import {
   FolderPlus,
   HardDriveIcon,
   KeyRoundIcon,
-  LayersIcon,
   LayoutDashboardIcon,
   LockIcon,
   LogOutIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  SettingsIcon,
   ShieldCheckIcon,
+  Trash2Icon,
   UserIcon,
 } from "lucide-react";
 
-export type DashboardSection = "overview" | "secrets" | "telemetry";
+export type DashboardSection = "overview" | "secrets" | "telemetry" | "settings";
 
 interface NavItem {
-  id: DashboardSection | "audit" | "settings";
+  id: DashboardSection | "audit";
   label: string;
   icon: ReactNode;
   badge?: number;
@@ -101,8 +104,8 @@ interface DashboardShellProps {
   onImportEnv: () => void;
   onExportEnv: () => void;
   onSecretActivity: () => void;
+  onRefreshStatus: () => void;
   onLock: () => void;
-  onOpenSettings: () => void;
   onOpenAudit: () => void;
 }
 
@@ -143,7 +146,7 @@ function WorkspaceSwitcher({
   projectsCount: number;
   onNewProject: () => void;
   onOpenAudit: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTab) => void;
 }) {
   return (
     <SidebarMenu>
@@ -166,10 +169,14 @@ function WorkspaceSwitcher({
             </span>
             <ChevronsUpDownIcon className="ml-auto opacity-60" aria-hidden="true" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="bottom" align="start">
+          <DropdownMenuContent
+            side="bottom"
+            align="start"
+            className="w-(--anchor-width) min-w-56"
+          >
             <DropdownMenuGroup>
               <DropdownMenuLabel>Local Container</DropdownMenuLabel>
-              <DropdownMenuItem onClick={onOpenSettings}>
+              <DropdownMenuItem onClick={() => onOpenSettings("architecture")}>
                 <Avatar size="sm">
                   <AvatarImage src="/logo.png" alt="" />
                   <AvatarFallback>KP</AvatarFallback>
@@ -211,7 +218,7 @@ function WorkspaceNav({
   vaultGeneration: number;
   onSelectSection: (section: DashboardSection) => void;
   onOpenAudit: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTab) => void;
 }) {
   const navItems: NavItem[] = [
     {
@@ -238,8 +245,8 @@ function WorkspaceNav({
     },
     {
       id: "settings",
-      label: "Backup & Vault",
-      icon: <LayersIcon aria-hidden="true" />,
+      label: "Settings",
+      icon: <SettingsIcon aria-hidden="true" />,
     },
   ];
 
@@ -290,6 +297,7 @@ function ProjectNav({
   selectedProject,
   activeEnv,
   onSelectProject,
+  onOpenProjectSecrets,
   onNewProject,
   onDeleteProject,
   onCopyCli,
@@ -298,6 +306,7 @@ function ProjectNav({
   selectedProject: Project | null;
   activeEnv: string;
   onSelectProject: (p: Project) => void;
+  onOpenProjectSecrets: (p: Project) => void;
   onNewProject: () => void;
   onDeleteProject: (name: string) => void;
   onCopyCli: (projectName: string) => void;
@@ -350,6 +359,7 @@ function ProjectNav({
                   <DropdownMenuTrigger
                     render={
                       <SidebarMenuAction
+                        type="button"
                         showOnHover
                         aria-label={`Actions for ${project.name}`}
                       />
@@ -357,30 +367,25 @@ function ProjectNav({
                   >
                     <MoreHorizontalIcon aria-hidden="true" />
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent side="right" align="start">
+                  <DropdownMenuContent side="right" align="start" sideOffset={8} className="min-w-52">
                     <DropdownMenuGroup>
-                      <DropdownMenuItem onClick={() => onSelectProject(project)}>
+                      <DropdownMenuItem onClick={() => onOpenProjectSecrets(project)}>
+                        <KeyRoundIcon aria-hidden="true" />
                         Open secrets
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => onCopyCli(project.name)}>
                         <CopyIcon aria-hidden="true" />
-                        Copy CLI (`{activeEnv}`)
+                        Copy CLI
+                        <DropdownMenuShortcut>{activeEnv}</DropdownMenuShortcut>
                       </DropdownMenuItem>
                     </DropdownMenuGroup>
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
                       <DropdownMenuItem
-                        onClick={() => {
-                          if (
-                            confirm(
-                              `Are you sure you want to delete project '${project.name}' and all its secrets?`,
-                            )
-                          ) {
-                            onDeleteProject(project.name);
-                          }
-                        }}
+                        variant="destructive"
+                        onClick={() => onDeleteProject(project.name)}
                       >
-                        <ArchiveIcon aria-hidden="true" />
+                        <Trash2Icon aria-hidden="true" />
                         Delete project
                       </DropdownMenuItem>
                     </DropdownMenuGroup>
@@ -397,17 +402,34 @@ function ProjectNav({
 
 function AccountMenu({
   status,
-  timeLeft,
+  projectsCount,
+  secretsCount,
   onOpenAudit,
   onOpenSettings,
   onLock,
 }: {
   status: VaultStatus | null;
-  timeLeft: number;
+  projectsCount: number;
+  secretsCount: number;
   onOpenAudit: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTab) => void;
   onLock: () => void;
 }) {
+  const [timeLeft, setTimeLeft] = useState<number>(status?.auto_lock_seconds ?? 900);
+
+  useEffect(() => {
+    if (typeof status?.auto_lock_seconds === "number") {
+      setTimeLeft(status.auto_lock_seconds);
+    }
+  }, [status?.auto_lock_seconds, projectsCount, secretsCount]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   let profileLabel = "Local Container";
   try {
     const saved = localStorage.getItem("keepr_profile_email");
@@ -440,7 +462,7 @@ function AccountMenu({
             </span>
             <MoreHorizontalIcon className="ml-auto opacity-60" aria-hidden="true" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="end">
+          <DropdownMenuContent side="right" align="end" sideOffset={8} className="min-w-56">
             <DropdownMenuGroup>
               <DropdownMenuLabel>
                 Keepr Vault · Gen #{status?.generation ?? 1}
@@ -452,11 +474,11 @@ function AccountMenu({
                 <UserIcon aria-hidden="true" />
                 Integrity Audit
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={onOpenSettings}>
+              <DropdownMenuItem onClick={() => onOpenSettings("backup")}>
                 <CreditCardIcon aria-hidden="true" />
                 Backup &amp; Recovery
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={onOpenSettings}>
+              <DropdownMenuItem onClick={() => onOpenSettings("security")}>
                 <ShieldCheckIcon aria-hidden="true" />
                 Password &amp; Security
               </DropdownMenuItem>
@@ -493,27 +515,39 @@ export function DashboardShell({
   onImportEnv,
   onExportEnv,
   onSecretActivity,
+  onRefreshStatus,
   onLock,
-  onOpenSettings,
   onOpenAudit,
 }: DashboardShellProps) {
   const [activeSection, setActiveSection] = useState<DashboardSection>("overview");
-  const [timeLeft, setTimeLeft] = useState<number>(status?.auto_lock_seconds ?? 900);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("security");
   const [cliCopiedNotice, setCliCopiedNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
+  const handleOpenSettings = useCallback((tab?: SettingsTab) => {
+    if (tab) {
+      setSettingsTab(tab);
+    }
+    setActiveSection("settings");
   }, []);
 
-  const handleCopyCli = async (projectName: string) => {
-    const cmd = `vault run --project ${projectName} --env ${activeEnv} -- npm run dev`;
-    await navigator.clipboard.writeText(cmd);
-    setCliCopiedNotice(cmd);
-    setTimeout(() => setCliCopiedNotice(null), 3000);
-  };
+  const handleOpenProjectSecrets = useCallback(
+    (project: Project) => {
+      onSelectProject(project);
+      setActiveSection("secrets");
+    },
+    [onSelectProject]
+  );
+
+  const handleCopyCli = useCallback(
+    async (projectName: string) => {
+      const cmd = `vault run --project ${projectName} --env ${activeEnv} -- npm run dev`;
+      await navigator.clipboard.writeText(cmd);
+      setCliCopiedNotice(cmd);
+      toast.success("CLI command copied to clipboard", { description: cmd });
+      setTimeout(() => setCliCopiedNotice(null), 3000);
+    },
+    [activeEnv]
+  );
 
   const totalSecrets = metrics?.total_secrets ?? 0;
   const totalVars = metrics?.total_variables ?? 0;
@@ -526,7 +560,9 @@ export function DashboardShell({
       ? "Overview"
       : activeSection === "secrets"
         ? "Secrets"
-        : "Analytics";
+        : activeSection === "telemetry"
+          ? "Analytics"
+          : "Settings";
 
   return (
     <TooltipProvider>
@@ -538,7 +574,7 @@ export function DashboardShell({
               projectsCount={projects.length}
               onNewProject={onNewProject}
               onOpenAudit={onOpenAudit}
-              onOpenSettings={onOpenSettings}
+              onOpenSettings={handleOpenSettings}
             />
           </SidebarHeader>
 
@@ -549,18 +585,14 @@ export function DashboardShell({
               vaultGeneration={vaultGen}
               onSelectSection={setActiveSection}
               onOpenAudit={onOpenAudit}
-              onOpenSettings={onOpenSettings}
+              onOpenSettings={handleOpenSettings}
             />
             <ProjectNav
               projects={projects}
               selectedProject={selectedProject}
               activeEnv={activeEnv}
-              onSelectProject={(p) => {
-                onSelectProject(p);
-                if (activeSection === "telemetry") {
-                  setActiveSection("secrets");
-                }
-              }}
+              onSelectProject={handleOpenProjectSecrets}
+              onOpenProjectSecrets={handleOpenProjectSecrets}
               onNewProject={onNewProject}
               onDeleteProject={onDeleteProject}
               onCopyCli={handleCopyCli}
@@ -571,9 +603,10 @@ export function DashboardShell({
             <SidebarSeparator className="mx-0" />
             <AccountMenu
               status={status}
-              timeLeft={timeLeft}
+              projectsCount={projects.length}
+              secretsCount={secrets.length}
               onOpenAudit={onOpenAudit}
-              onOpenSettings={onOpenSettings}
+              onOpenSettings={handleOpenSettings}
               onLock={onLock}
             />
           </SidebarFooter>
@@ -600,7 +633,7 @@ export function DashboardShell({
                 <BreadcrumbItem>
                   <BreadcrumbPage>{sectionLabel}</BreadcrumbPage>
                 </BreadcrumbItem>
-                {selectedProject && activeSection !== "telemetry" ? (
+                {selectedProject && activeSection !== "telemetry" && activeSection !== "settings" ? (
                   <>
                     <BreadcrumbSeparator />
                     <BreadcrumbItem className="min-w-0">
@@ -648,6 +681,14 @@ export function DashboardShell({
                     pressed: activeSection === "telemetry",
                     onClick: () => setActiveSection("telemetry"),
                   },
+                  {
+                    id: "settings",
+                    label: "Settings",
+                    tooltip: "Security keys, Windows Hello biometrics & offline backups",
+                    icon: <SettingsIcon aria-hidden="true" />,
+                    pressed: activeSection === "settings",
+                    onClick: () => handleOpenSettings(),
+                  },
                 ]}
               />
               <KeeprButtonGroup
@@ -666,7 +707,7 @@ export function DashboardShell({
                     label: "Backup",
                     tooltip: "Manage password rotation, recovery keys & snapshots",
                     icon: <HardDriveIcon aria-hidden="true" />,
-                    onClick: onOpenSettings,
+                    onClick: () => handleOpenSettings("backup"),
                   },
                   {
                     id: "lock",
@@ -728,10 +769,7 @@ export function DashboardShell({
                       projects={projects}
                       selectedProject={selectedProject}
                       onSelectProject={onSelectProject}
-                      onOpenProjectSecrets={(p) => {
-                        onSelectProject(p);
-                        setActiveSection("secrets");
-                      }}
+                      onOpenProjectSecrets={handleOpenProjectSecrets}
                       onNewProject={onNewProject}
                       onDeleteProject={onDeleteProject}
                     />
@@ -740,7 +778,19 @@ export function DashboardShell({
               </>
             )}
 
-            {activeSection !== "telemetry" && (
+            {activeSection === "settings" && (
+              <SettingsPage
+                status={status}
+                metrics={metrics}
+                activeTab={settingsTab}
+                onTabChange={setSettingsTab}
+                onRefreshStatus={onRefreshStatus}
+                onOpenAudit={onOpenAudit}
+                onLock={onLock}
+              />
+            )}
+
+            {activeSection !== "telemetry" && activeSection !== "settings" && (
               <Card
                 size="sm"
                 className={cn(

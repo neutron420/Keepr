@@ -5,7 +5,8 @@ use vault_common::{VaultError, VaultId, VaultResult};
 use vault_crypto::KdfParams;
 
 pub const ENVELOPE_MAGIC: &[u8; 4] = b"DEVV";
-pub const CURRENT_FORMAT_VERSION: u16 = 1;
+pub const MIN_SUPPORTED_FORMAT_VERSION: u16 = 1;
+pub const CURRENT_FORMAT_VERSION: u16 = 2;
 pub const ENVELOPE_HEADER_SIZE: usize = 32;
 
 pub const MIN_HEADER_LEN: usize = 32;
@@ -28,27 +29,120 @@ pub struct WrappingSlot {
     pub ciphertext: Vec<u8>,
 }
 
-mod serde_nonce {
+/// Hardware-bound optional Windows Hello DEK wrapping slot (Format v2+).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowsHelloSlot {
+    pub version: u16, // 1
+    pub provider: u8, // 1 = WinRT KeyCredentialManager (Microsoft Passport KSP)
+    #[serde(with = "serde_bytes_16")]
+    pub slot_id: [u8; 16],
+    #[serde(with = "serde_bytes_32")]
+    pub challenge_nonce: [u8; 32],
+    #[serde(with = "serde_bytes_32")]
+    pub hkdf_salt: [u8; 32],
+    #[serde(with = "serde_bytes_32")]
+    pub pubkey_sha256: [u8; 32],
+    #[serde(with = "serde_byte_vec")]
+    pub public_key_spki: Vec<u8>,
+    pub wrapping_slot: WrappingSlot,
+    pub enrolled_at: u64,
+}
+
+impl WindowsHelloSlot {
+    /// Deterministic Windows KeyCredential container name bound to vault ID and slot ID.
+    pub fn credential_name(&self, vault_id: &VaultId) -> String {
+        let mut hex = String::with_capacity(self.slot_id.len() * 2);
+        for b in &self.slot_id {
+            hex.push_str(&format!("{:02x}", b));
+        }
+        format!("keepr-wh-{}-{}", vault_id, hex)
+    }
+
+    pub fn validate(&self) -> VaultResult<()> {
+        if self.version != 1 {
+            return Err(VaultError::InvalidHeader(format!(
+                "Unsupported WindowsHelloSlot version {}",
+                self.version
+            )));
+        }
+        if self.provider != 1 {
+            return Err(VaultError::InvalidHeader(format!(
+                "Unsupported WindowsHelloSlot provider {}",
+                self.provider
+            )));
+        }
+        if self.wrapping_slot.algorithm != 1 {
+            return Err(VaultError::InvalidHeader(format!(
+                "Unsupported WindowsHelloSlot wrapping algorithm {}",
+                self.wrapping_slot.algorithm
+            )));
+        }
+        if self.public_key_spki.is_empty() || self.public_key_spki.len() > 8192 {
+            return Err(VaultError::InvalidHeader(
+                "WindowsHelloSlot public key length is out of bounds".into(),
+            ));
+        }
+        let digest = Sha256::digest(&self.public_key_spki);
+        if digest.as_slice() != self.pubkey_sha256 {
+            return Err(VaultError::Corrupted(
+                "WindowsHelloSlot public key digest mismatch".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+macro_rules! impl_fixed_bytes_serde {
+    ($mod_name:ident, $len:expr) => {
+        mod $mod_name {
+            use serde::{Deserializer, Serializer};
+
+            pub fn serialize<S>(val: &[u8; $len], serializer: S) -> Result<S::Ok, S::Error>
+            where
+                S: Serializer,
+            {
+                serializer.serialize_bytes(val)
+            }
+
+            pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; $len], D::Error>
+            where
+                D: Deserializer<'de>,
+            {
+                let bytes: Vec<u8> = serde::Deserialize::deserialize(deserializer)?;
+                if bytes.len() != $len {
+                    return Err(serde::de::Error::custom(format!(
+                        "Expected {} bytes, got {}",
+                        $len,
+                        bytes.len()
+                    )));
+                }
+                let mut arr = [0u8; $len];
+                arr.copy_from_slice(&bytes);
+                Ok(arr)
+            }
+        }
+    };
+}
+
+impl_fixed_bytes_serde!(serde_nonce, 24);
+impl_fixed_bytes_serde!(serde_bytes_16, 16);
+impl_fixed_bytes_serde!(serde_bytes_32, 32);
+
+mod serde_byte_vec {
     use serde::{Deserializer, Serializer};
 
-    pub fn serialize<S>(nonce: &[u8; 24], serializer: S) -> Result<S::Ok, S::Error>
+    pub fn serialize<S>(val: &[u8], serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        serializer.serialize_bytes(nonce)
+        serializer.serialize_bytes(val)
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<[u8; 24], D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let bytes: Vec<u8> = serde::Deserialize::deserialize(deserializer)?;
-        if bytes.len() != 24 {
-            return Err(serde::de::Error::custom("Nonce must be 24 bytes"));
-        }
-        let mut arr = [0u8; 24];
-        arr.copy_from_slice(&bytes);
-        Ok(arr)
+        serde::Deserialize::deserialize(deserializer)
     }
 }
 
@@ -65,6 +159,8 @@ pub struct VaultHeader {
     #[serde(with = "serde_nonce")]
     pub payload_nonce: [u8; 24],
     pub payload_len: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows_hello_slot: Option<WindowsHelloSlot>,
 }
 
 impl VaultHeader {
@@ -77,6 +173,33 @@ impl VaultHeader {
         let mut hash = [0u8; 32];
         hash.copy_from_slice(&result);
         Ok(hash)
+    }
+
+    /// Compute the version-matched payload AAD for AEAD encryption/decryption.
+    /// Format v2 binds the SHA-256 hash of the entire CBOR header.
+    pub fn payload_aad(&self, vault_id: &VaultId, format_version: u16) -> VaultResult<Vec<u8>> {
+        match format_version {
+            1 => Ok(vault_crypto::payload_aad(
+                vault_id,
+                1,
+                self.schema_version,
+                self.generation,
+            )),
+            2 => {
+                let header_hash = self.compute_header_hash()?;
+                Ok(vault_crypto::payload_aad_v2(
+                    vault_id,
+                    2,
+                    self.schema_version,
+                    self.generation,
+                    &header_hash,
+                ))
+            }
+            _ => Err(VaultError::Unsupported(format!(
+                "Unsupported vault format version {}",
+                format_version
+            ))),
+        }
     }
 
     /// Serialize header to CBOR bytes.
@@ -100,16 +223,32 @@ impl VaultHeader {
             VaultError::InvalidHeader(format!("CBOR deserialization failed: {}", e))
         })?;
         header.kdf_params.validate()?;
+        if let Some(wh) = &header.windows_hello_slot {
+            wh.validate()?;
+        }
         Ok(header)
     }
 }
 
-/// Serialize the entire vault file: 32-byte envelope + CBOR header + payload ciphertext.
-pub fn serialize_vault_file(
+/// Serialize the vault file with an explicit envelope format version.
+pub fn serialize_vault_file_with_version(
+    format_version: u16,
     vault_id: &VaultId,
     header: &VaultHeader,
     payload_ciphertext: &[u8],
 ) -> VaultResult<Vec<u8>> {
+    if !(MIN_SUPPORTED_FORMAT_VERSION..=CURRENT_FORMAT_VERSION).contains(&format_version) {
+        return Err(VaultError::Unsupported(format!(
+            "Cannot serialize unsupported vault format version {}",
+            format_version
+        )));
+    }
+    if format_version < 2 && header.windows_hello_slot.is_some() {
+        return Err(VaultError::InvalidHeader(
+            "Windows Hello wrapping slot requires vault format version 2 or newer".into(),
+        ));
+    }
+
     let cbor_bytes = header.to_cbor_bytes()?;
     if cbor_bytes.len() > MAX_HEADER_LEN {
         return Err(VaultError::InvalidHeader(format!(
@@ -124,7 +263,7 @@ pub fn serialize_vault_file(
 
     // 1. Fixed 32-byte Envelope
     out.extend_from_slice(ENVELOPE_MAGIC); // 4 bytes: 'DEVV'
-    out.extend_from_slice(&CURRENT_FORMAT_VERSION.to_le_bytes()); // 2 bytes
+    out.extend_from_slice(&format_version.to_le_bytes()); // 2 bytes
     out.extend_from_slice(&(cbor_bytes.len() as u32).to_le_bytes()); // 4 bytes
     out.extend_from_slice(vault_id.as_bytes()); // 16 bytes
     out.extend_from_slice(&[0u8; 6]); // 6 bytes reserved
@@ -138,6 +277,15 @@ pub fn serialize_vault_file(
     out.extend_from_slice(payload_ciphertext);
 
     Ok(out)
+}
+
+/// Serialize the entire vault file using the current format version (`2`).
+pub fn serialize_vault_file(
+    vault_id: &VaultId,
+    header: &VaultHeader,
+    payload_ciphertext: &[u8],
+) -> VaultResult<Vec<u8>> {
+    serialize_vault_file_with_version(CURRENT_FORMAT_VERSION, vault_id, header, payload_ciphertext)
 }
 
 /// Parse and validate raw vault file bytes into envelope header, CBOR header, and payload ciphertext.
@@ -161,10 +309,10 @@ pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader
             .try_into()
             .map_err(|_| VaultError::Corrupted("Failed to parse version".into()))?,
     );
-    if version != CURRENT_FORMAT_VERSION {
+    if !(MIN_SUPPORTED_FORMAT_VERSION..=CURRENT_FORMAT_VERSION).contains(&version) {
         return Err(VaultError::Unsupported(format!(
-            "Unsupported vault format version {}. Expected {}",
-            version, CURRENT_FORMAT_VERSION
+            "Unsupported vault format version {}. Supported: {}..={}",
+            version, MIN_SUPPORTED_FORMAT_VERSION, CURRENT_FORMAT_VERSION
         )));
     }
 
@@ -202,6 +350,12 @@ pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader
     // 5. Parse CBOR Header
     let cbor_bytes = &data[ENVELOPE_HEADER_SIZE..ENVELOPE_HEADER_SIZE + header_len];
     let header = VaultHeader::from_cbor_bytes(cbor_bytes)?;
+
+    if version == 1 && header.windows_hello_slot.is_some() {
+        return Err(VaultError::Corrupted(
+            "Format v1 vault cannot contain Windows Hello wrapping slot".into(),
+        ));
+    }
 
     // 6. Extract payload ciphertext
     let payload = data[ENVELOPE_HEADER_SIZE + header_len..].to_vec();
@@ -248,6 +402,7 @@ mod tests {
             },
             payload_nonce: [4u8; 24],
             payload_len: 32, // 32 bytes plaintext + 16 bytes tag = 48 bytes ciphertext
+            windows_hello_slot: None,
         };
 
         let fake_ciphertext = vec![0xEEu8; 48]; // 32 + 16 tag
@@ -255,6 +410,7 @@ mod tests {
 
         let (env, parsed_header, parsed_payload) = parse_vault_file(&serialized).unwrap();
         assert_eq!(env.vault_id, vid);
+        assert_eq!(env.format_version, CURRENT_FORMAT_VERSION);
         assert_eq!(parsed_header.generation, 1);
         assert_eq!(parsed_payload, fake_ciphertext);
 

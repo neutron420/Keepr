@@ -9,6 +9,7 @@
 4. **Independent Key File**: Second factor protecting the KEK.
 5. **Recovery Code**: 256-bit emergency recovery credential.
 6. **Integrity of Injected Environment**: Child process environment block integrity.
+7. **Windows Hello Credential Binding**: Device-bound Passport KSP signing credential (`WindowsHelloSlot`).
 
 ### Trust Boundaries
 1. **Boundary A**: Untrusted User / Adversary <-> Encrypted Vault File (`.devvault`).
@@ -27,6 +28,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **S-01** | Malicious local process connects to DevVault Named Pipe claiming to be `vault.exe` | Local user process execution | Backend inspects client process token, verifies matching user SID, session ID, and enforces per-request cryptographic nonces and immutable request digests. | Malware running under the same user account with `PROCESS_VM_WRITE` privileges can inject code into a legitimate client process. Documented platform boundary limitation. |
 | **S-02** | Fraudulent Vault File Substitution | Attacker replaces `.devvault` with an attacker-created file | Each vault has a unique random 16-byte `VaultID` authenticated into all AADs. Attempting to unlock with the user's password will fail Poly1305 authentication. | User could be tricked into entering password against an attacker-supplied file if path is changed. Path validation required. |
+| **S-03** | Same-user process attempts to access Windows Hello key | Unprivileged sibling app under same Windows user calls `KeyCredentialManager::OpenAsync` | Package Identity (MSIX / Sparse Package PFN isolation) prevents sibling apps from opening Keepr's `KeyCredential`; `RequestSignAsync` cannot bypass interactive OS Hello consent silently (unlike raw DPAPI). | Unpackaged builds without Sparse Package/MSIX degrade to user-account scope (`0x80073D54` or prompt phishing risk). Windows account PIN acts as biometric fallback. |
 
 ### 2.2 Tampering (T)
 

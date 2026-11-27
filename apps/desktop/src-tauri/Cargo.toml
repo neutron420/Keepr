@@ -20,3 +20,4 @@ vault-session = { workspace = true }
 vault-platform = { workspace = true }
 parking_lot = "0.12"
 uuid = { workspace = true }
+zeroize = { workspace = true }

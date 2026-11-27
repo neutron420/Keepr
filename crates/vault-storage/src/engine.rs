@@ -3,7 +3,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use vault_common::{VaultError, VaultId, VaultResult};
-use vault_core::format::{parse_vault_file, serialize_vault_file, EnvelopeHeader, VaultHeader};
+use vault_core::format::{
+    parse_vault_file, serialize_vault_file, serialize_vault_file_with_version, EnvelopeHeader,
+    VaultHeader,
+};
 
 pub struct StorageEngine {
     vault_path: PathBuf,
@@ -49,6 +52,23 @@ impl StorageEngine {
         payload_ciphertext: &[u8],
     ) -> VaultResult<()> {
         let serialized = serialize_vault_file(vault_id, header, payload_ciphertext)?;
+        self.write_atomic_bytes(&serialized)
+    }
+
+    /// Atomically commit a vault file with an explicit format version.
+    pub fn commit_atomic_versioned(
+        &self,
+        format_version: u16,
+        vault_id: &VaultId,
+        header: &VaultHeader,
+        payload_ciphertext: &[u8],
+    ) -> VaultResult<()> {
+        let serialized =
+            serialize_vault_file_with_version(format_version, vault_id, header, payload_ciphertext)?;
+        self.write_atomic_bytes(&serialized)
+    }
+
+    fn write_atomic_bytes(&self, serialized: &[u8]) -> VaultResult<()> {
 
         let parent_dir = self.vault_path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent_dir)?;
@@ -242,6 +262,7 @@ mod tests {
             },
             payload_nonce: [4u8; 24],
             payload_len: 16,
+            windows_hello_slot: None,
         };
         let ciphertext = vec![0xABu8; 32]; // 16 bytes payload + 16 bytes tag = 32
 

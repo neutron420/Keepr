@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { toast } from "sonner";
 import {
   Eye,
   EyeOff,
@@ -75,7 +76,7 @@ export const SecretTable: React.FC<SecretTableProps> = ({
         setRevealedKeys((prev) => ({ ...prev, [s.key]: plain }));
         onSecretActivity?.();
       } catch (err) {
-        alert("Failed to reveal secret: " + err);
+        toast.error("Failed to reveal secret", { description: String(err) });
       }
     }
   };
@@ -91,7 +92,7 @@ export const SecretTable: React.FC<SecretTableProps> = ({
       setCopiedKey(s.key);
       setTimeout(() => setCopiedKey(null), 3000);
     } catch (err) {
-      alert("Failed to copy secret: " + err);
+      toast.error("Failed to copy secret", { description: String(err) });
     }
   };
 
@@ -348,15 +349,7 @@ export const SecretTable: React.FC<SecretTableProps> = ({
                                 tooltip: "Remove variable from environment",
                                 icon: <Trash2 aria-hidden="true" />,
                                 className: "hover:text-rose-600",
-                                onClick: () => {
-                                  if (
-                                    confirm(
-                                      `Are you sure you want to delete secret '${s.key}'?`
-                                    )
-                                  ) {
-                                    onDeleteSecret(s.key);
-                                  }
-                                },
+                                onClick: () => onDeleteSecret(s.key),
                               },
                             ]}
                           />

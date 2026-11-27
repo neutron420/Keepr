@@ -26,6 +26,7 @@ interface KeeprPatternCardProps {
   badgeLabel: string;
   title?: string;
   titleId?: string;
+  headingAs?: "h1" | "h2";
   description?: string;
   ctaLabel?: string;
   onCtaClick?: () => void;
@@ -45,6 +46,7 @@ export function KeeprPatternCard({
   badgeLabel,
   title,
   titleId,
+  headingAs = "h1",
   description,
   ctaLabel,
   onCtaClick,
@@ -54,6 +56,7 @@ export function KeeprPatternCard({
   contentClassName,
   children,
 }: KeeprPatternCardProps) {
+  const Heading = headingAs;
   return (
     <Card className={cn("relative w-full overflow-hidden p-0 shadow-sm", className)}>
       {onClose && (
@@ -79,12 +82,12 @@ export function KeeprPatternCard({
         </Badge>
 
         {title && (
-          <h1
+          <Heading
             id={titleId}
             className="text-foreground text-center text-base font-semibold tracking-tight"
           >
             {title}
-          </h1>
+          </Heading>
         )}
 
         {description && (

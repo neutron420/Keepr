@@ -8,7 +8,9 @@ authors.workspace = true
 [dependencies]
 vault-common.workspace = true
 vault-crypto.workspace = true
+vault-platform.workspace = true
 ciborium.workspace = true
+rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -18,3 +20,4 @@ zeroize.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+vault-platform = { path = "../vault-platform", features = ["test-util"] }

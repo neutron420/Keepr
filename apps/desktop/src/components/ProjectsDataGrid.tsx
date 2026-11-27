@@ -56,10 +56,14 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import {
+  CopyIcon,
   FolderPlusIcon,
   Filter,
+  KeyRoundIcon,
   MoreHorizontalIcon,
   SearchIcon,
+  TerminalIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
 import type { Project } from "../types";
@@ -165,27 +169,38 @@ function ActionsCell({
       <DropdownMenuTrigger
         render={
           <Button
+            type="button"
             className="size-7"
             size="icon"
             variant="ghost"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             aria-label={`Actions for ${row.original.name}`}
           >
-            <MoreHorizontalIcon />
+            <MoreHorizontalIcon aria-hidden="true" />
           </Button>
         }
       />
-      <DropdownMenuContent side="bottom" align="end">
+      <DropdownMenuContent side="bottom" align="end" sideOffset={6} className="min-w-48">
         <DropdownMenuItem onClick={() => onOpenProjectSecrets(row.original)}>
+          <KeyRoundIcon aria-hidden="true" />
           Open Secrets
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={handleCopyCli}>Copy CLI Run</DropdownMenuItem>
-        <DropdownMenuItem onClick={handleCopyId}>Copy ID</DropdownMenuItem>
+        <DropdownMenuItem onClick={handleCopyCli}>
+          <TerminalIcon aria-hidden="true" />
+          Copy CLI Run
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={handleCopyId}>
+          <CopyIcon aria-hidden="true" />
+          Copy ID
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
           onClick={() => onDeleteProject(row.original.name)}
         >
+          <Trash2Icon aria-hidden="true" />
           Delete
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -327,7 +342,7 @@ export function ProjectsDataGrid({
             </div>
           );
         },
-        size: 270,
+        size: 220,
         meta: {
           autoSize: true,
         },
@@ -361,7 +376,7 @@ export function ProjectsDataGrid({
             </div>
           );
         },
-        size: 220,
+        size: 195,
         meta: {
           headerClassName: "",
           cellClassName: "text-start",
@@ -388,7 +403,7 @@ export function ProjectsDataGrid({
             </div>
           );
         },
-        size: 115,
+        size: 90,
         enableSorting: true,
         enableHiding: true,
         enableResizing: true,
@@ -410,7 +425,7 @@ export function ProjectsDataGrid({
             </div>
           );
         },
-        size: 140,
+        size: 112,
         enableSorting: true,
         enableHiding: true,
         enableResizing: true,
@@ -438,7 +453,7 @@ export function ProjectsDataGrid({
           }
           return <Badge variant="destructive-outline">Empty</Badge>;
         },
-        size: 120,
+        size: 108,
         enableSorting: true,
         enableHiding: true,
         enableResizing: true,
@@ -453,7 +468,10 @@ export function ProjectsDataGrid({
             onDeleteProject={onDeleteProject}
           />
         ),
-        size: 60,
+        size: 52,
+        meta: {
+          cellClassName: "text-center",
+        },
         enableSorting: false,
         enableHiding: false,
         enableResizing: false,
@@ -481,6 +499,12 @@ export function ProjectsDataGrid({
       Math.ceil((filteredData?.length || 0) / pagination.pageSize)
     ),
     getRowId: (row: ProjectGridRow) => row.id,
+    initialState: {
+      columnPinning: {
+        start: [],
+        end: ["actions"],
+      },
+    },
     state: {
       pagination,
       sorting,

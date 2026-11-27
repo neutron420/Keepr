@@ -3,8 +3,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
+use vault_common::{SecretString, VaultError, VaultId, VaultResult};
+use vault_core::env_parser::EnvParser;
+use vault_core::format::VaultHeader;
+use vault_core::lifecycle::Lifecycle;
+use vault_core::models::{Project, Vault};
+use vault_crypto::DataEncryptionKey;
+use vault_platform::hello::HelloAvailability;
+use vault_storage::StorageEngine;
+use zeroize::{Zeroize, Zeroizing};
 
 fn timed<F, R>(state: &State<'_, AppState>, op: F) -> R
 where
@@ -15,13 +25,6 @@ where
     state.record_latency(started);
     result
 }
-use vault_common::{SecretString, VaultError, VaultId, VaultResult};
-use vault_core::env_parser::EnvParser;
-use vault_core::format::VaultHeader;
-use vault_core::lifecycle::Lifecycle;
-use vault_core::models::{Project, Vault};
-use vault_crypto::DataEncryptionKey;
-use vault_storage::StorageEngine;
 
 fn now_epoch_secs() -> u64 {
     SystemTime::now()
@@ -30,15 +33,37 @@ fn now_epoch_secs() -> u64 {
         .as_secs()
 }
 
-fn read_key_file(path: Option<&str>) -> VaultResult<Option<Vec<u8>>> {
+fn read_key_file(path: Option<&str>) -> VaultResult<Option<Zeroizing<Vec<u8>>>> {
     match path {
         Some(p) if !p.trim().is_empty() => {
             let bytes = fs::read(Path::new(p)).map_err(|e| {
                 VaultError::Storage(format!("Failed to read key file at {}: {}", p, e))
             })?;
-            Ok(Some(bytes))
+            Ok(Some(Zeroizing::new(bytes)))
         }
         _ => Ok(None),
+    }
+}
+
+fn require_unlocked(state: &AppState) -> Result<(), String> {
+    let mut session = state.session.lock();
+    if !session.is_unlocked() {
+        return Err(VaultError::SessionLocked.to_string());
+    }
+    Ok(())
+}
+
+fn parent_hwnd_for_app(app: &AppHandle) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        app.get_webview_window("main")
+            .and_then(|win| win.hwnd().ok())
+            .map(|h| h.0 as isize)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        None
     }
 }
 
@@ -50,19 +75,23 @@ fn commit_active_vault(
     vault: &Vault,
     now: u64,
 ) -> VaultResult<()> {
-    let payload_bytes = vault.to_payload_bytes()?;
-    let p_nonce = vault_crypto::generate_nonce();
-    header.payload_nonce = p_nonce;
-    header.payload_len = payload_bytes.len() as u64;
-    header.updated_at = now;
-
-    let p_aad =
-        vault_crypto::payload_aad(vault_id, 1, header.schema_version, header.generation);
-    let p_ciphertext =
-        vault_crypto::encrypt_payload_with_nonce(dek, &p_nonce, &payload_bytes, &p_aad)?;
-
+    let p_ciphertext = Lifecycle::seal_payload_v2(header, vault_id, dek, vault, now)?;
     storage.commit_atomic(vault_id, header, &p_ciphertext)?;
     Ok(())
+}
+
+fn map_hello_availability(
+    avail: HelloAvailability,
+) -> (bool, Option<String>, Option<String>) {
+    match avail {
+        HelloAvailability::Available { provider_name } => (true, Some(provider_name), None),
+        HelloAvailability::Unavailable { reason } => (false, None, Some(reason)),
+        HelloAvailability::Unsupported => (
+            false,
+            None,
+            Some("Windows Hello is only available on Windows".into()),
+        ),
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -77,6 +106,19 @@ pub struct VaultStatusDto {
     pub updated_at: Option<u64>,
     pub project_count: usize,
     pub auto_lock_seconds: u64,
+    pub windows_hello_enabled: bool,
+    pub windows_hello_available: bool,
+    pub windows_hello_provider: Option<String>,
+    pub windows_hello_reason: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct WindowsHelloStatusDto {
+    pub available: bool,
+    pub enabled: bool,
+    pub enrolled_at: Option<u64>,
+    pub provider_name: Option<String>,
+    pub unavailable_reason: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -152,6 +194,8 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, St
     let exists = storage.exists();
     let is_unlocked = session.is_unlocked();
     let vault_path = state.vault_path.to_string_lossy().to_string();
+    let (wh_available, wh_provider, wh_reason) =
+        map_hello_availability(state.hello_provider.check_availability());
 
     if !exists {
         return Ok(VaultStatusDto {
@@ -165,12 +209,21 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, St
             updated_at: None,
             project_count: 0,
             auto_lock_seconds: 900,
+            windows_hello_enabled: false,
+            windows_hello_available: wh_available,
+            windows_hello_provider: wh_provider,
+            windows_hello_reason: wh_reason,
         });
     }
 
     let load_res = storage.load();
     match load_res {
         Ok((env, header, _)) => {
+            let remaining = if is_unlocked {
+                session.remaining_idle_secs()
+            } else {
+                900
+            };
             let project_count = if is_unlocked {
                 session.vault().map(|v| v.projects.len()).unwrap_or(0)
             } else {
@@ -187,7 +240,11 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, St
                 created_at: Some(header.created_at),
                 updated_at: Some(header.updated_at),
                 project_count,
-                auto_lock_seconds: 900,
+                auto_lock_seconds: remaining,
+                windows_hello_enabled: header.windows_hello_slot.is_some(),
+                windows_hello_available: wh_available,
+                windows_hello_provider: wh_provider,
+                windows_hello_reason: wh_reason,
             })
         }
         Err(e) => Err(format!("Corrupt or unreadable vault: {}", e)),
@@ -195,98 +252,346 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, St
 }
 
 #[tauri::command]
+pub async fn get_windows_hello_status(
+    state: State<'_, AppState>,
+) -> Result<WindowsHelloStatusDto, String> {
+    let provider = Arc::clone(&state.hello_provider);
+    let availability = tauri::async_runtime::spawn_blocking(move || provider.check_availability())
+        .await
+        .map_err(|e| format!("Failed to query Windows Hello status: {}", e))?;
+    let (available, provider_name, unavailable_reason) = map_hello_availability(availability);
+
+    let storage = state.storage.lock();
+    let (enabled, enrolled_at) = if storage.exists() {
+        match storage.load() {
+            Ok((_, header, _)) => match &header.windows_hello_slot {
+                Some(slot) => (true, Some(slot.enrolled_at)),
+                None => (false, None),
+            },
+            Err(_) => (false, None),
+        }
+    } else {
+        (false, None)
+    };
+
+    Ok(WindowsHelloStatusDto {
+        available,
+        enabled,
+        enrolled_at,
+        provider_name,
+        unavailable_reason,
+    })
+}
+
+#[tauri::command]
 pub fn setup_vault(
     state: State<'_, AppState>,
-    password: String,
+    mut password: String,
     key_file_path: Option<String>,
 ) -> Result<SetupResultDto, String> {
     timed(&state, || {
-        if password.len() < 12 {
-            return Err("Master password must be at least 12 characters long for cryptographic security".into());
-        }
+        let res = (|| {
+            if password.len() < 12 {
+                return Err(
+                    "Master password must be at least 12 characters long for cryptographic security"
+                        .into(),
+                );
+            }
 
-        let storage = state.storage.lock();
-        if storage.exists() {
-            return Err("A vault already exists at the configured path".into());
-        }
+            let storage = state.storage.lock();
+            if storage.exists() {
+                return Err("A vault already exists at the configured path".into());
+            }
 
-        let kf_bytes = read_key_file(key_file_path.as_deref()).map_err(|e| e.to_string())?;
-        let now = now_epoch_secs();
+            let kf_bytes = read_key_file(key_file_path.as_deref()).map_err(|e| e.to_string())?;
+            let now = now_epoch_secs();
 
-        let (vid, header, dek, rec_secret, ciphertext) =
-            Lifecycle::initialize_vault(&password, kf_bytes.as_deref(), now)
-                .map_err(|e| e.to_string())?;
-
-        storage
-            .commit_atomic(&vid, &header, &ciphertext)
+            let (vid, header, dek, rec_secret, ciphertext) = Lifecycle::initialize_vault(
+                &password,
+                kf_bytes.as_deref().map(|v| v.as_slice()),
+                now,
+            )
             .map_err(|e| e.to_string())?;
 
-        let _ = vault_platform::secure_file_permissions(storage.vault_path());
+            storage
+                .commit_atomic(&vid, &header, &ciphertext)
+                .map_err(|e| e.to_string())?;
 
-        // Unlock session automatically
-        let empty_vault = Vault::new(vid);
-        let mut session = state.session.lock();
-        session.unlock(vid, dek, empty_vault);
+            let _ = vault_platform::secure_file_permissions(storage.vault_path());
 
-        Ok(SetupResultDto {
-            vault_id: vid.to_string(),
-            recovery_code: rec_secret.to_formatted_code(),
-        })
+            let empty_vault = Vault::new(vid);
+            let mut session = state.session.lock();
+            session.unlock(vid, dek, empty_vault);
+
+            Ok(SetupResultDto {
+                vault_id: vid.to_string(),
+                recovery_code: rec_secret.to_formatted_code(),
+            })
+        })();
+        password.zeroize();
+        res
     })
 }
 
 #[tauri::command]
 pub fn unlock_vault(
     state: State<'_, AppState>,
-    password: Option<String>,
+    mut password: Option<String>,
     key_file_path: Option<String>,
-    recovery_code: Option<String>,
+    mut recovery_code: Option<String>,
 ) -> Result<(), String> {
     timed(&state, || {
-        let storage = state.storage.lock();
-        if !storage.exists() {
-            return Err("No vault found to unlock. Please initialize one first.".into());
-        }
-
-        let (env, header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
-        let mut session = state.session.lock();
-
-        if let Some(rec) = recovery_code {
-            if !rec.trim().is_empty() {
-                let (dek, vault) = Lifecycle::unlock_with_recovery(
-                    &header,
-                    &env.vault_id,
-                    rec.trim(),
-                    &payload_ciphertext,
-                )
-                .map_err(|e| format!("Recovery unlock failed: {}", e))?;
-
-                session.unlock(env.vault_id, dek, vault);
-                return Ok(());
+        let res = (|| {
+            let storage = state.storage.lock();
+            if !storage.exists() {
+                return Err("No vault found to unlock. Please initialize one first.".into());
             }
+
+            let (env, header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
+            let mut session = state.session.lock();
+
+            if let Some(ref rec) = recovery_code {
+                if !rec.trim().is_empty() {
+                    let (dek, vault) = Lifecycle::unlock_with_recovery(
+                        &header,
+                        &env.vault_id,
+                        env.format_version,
+                        rec.trim(),
+                        &payload_ciphertext,
+                    )
+                    .map_err(|e| format!("Recovery unlock failed: {}", e))?;
+
+                    session.unlock(env.vault_id, dek, vault);
+                    return Ok(());
+                }
+            }
+
+            let pwd = password
+                .as_deref()
+                .ok_or_else(|| "Master password is required".to_string())?;
+            let kf_bytes = read_key_file(key_file_path.as_deref()).map_err(|e| e.to_string())?;
+
+            let (dek, vault) = Lifecycle::unlock_with_password(
+                &header,
+                &env.vault_id,
+                env.format_version,
+                pwd,
+                kf_bytes.as_deref().map(|v| v.as_slice()),
+                &payload_ciphertext,
+            )
+            .map_err(|_| "Invalid password or credentials".to_string())?;
+
+            session.unlock(env.vault_id, dek, vault);
+            Ok(())
+        })();
+
+        if let Some(ref mut p) = password {
+            p.zeroize();
         }
-
-        let pwd = password.ok_or_else(|| "Master password is required".to_string())?;
-        let kf_bytes = read_key_file(key_file_path.as_deref()).map_err(|e| e.to_string())?;
-
-        let (dek, vault) = Lifecycle::unlock_with_password(
-            &header,
-            &env.vault_id,
-            &pwd,
-            kf_bytes.as_deref(),
-            &payload_ciphertext,
-        )
-        .map_err(|e| format!("Invalid password or credentials: {}", e))?;
-
-        session.unlock(env.vault_id, dek, vault);
-        Ok(())
+        if let Some(ref mut r) = recovery_code {
+            r.zeroize();
+        }
+        res
     })
 }
 
 #[tauri::command]
-pub fn lock_vault(state: State<'_, AppState>) -> Result<(), String> {
-    let mut session = state.session.lock();
-    session.lock();
+pub async fn unlock_with_windows_hello(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let started = Instant::now();
+    let res = (async {
+        let (env, header, payload_ciphertext) = {
+            let storage = state.storage.lock();
+            if !storage.exists() {
+                return Err("No vault found to unlock. Please initialize one first.".into());
+            }
+            storage.load().map_err(|e| e.to_string())?
+        };
+
+        if header.windows_hello_slot.is_none() {
+            return Err("Windows Hello unlock is not enabled for this vault.".into());
+        }
+
+        let parent_hwnd = parent_hwnd_for_app(&app);
+        let provider = Arc::clone(&state.hello_provider);
+        let vault_id = env.vault_id;
+        let format_version = env.format_version;
+
+        let (dek, vault) = tauri::async_runtime::spawn_blocking(move || {
+            Lifecycle::unlock_with_windows_hello(
+                &header,
+                &vault_id,
+                format_version,
+                provider.as_ref(),
+                parent_hwnd,
+                &payload_ciphertext,
+            )
+        })
+        .await
+        .map_err(|e| format!("Windows Hello worker failed: {}", e))?
+        .map_err(|e| e.to_string())?;
+
+        let mut session = state.session.lock();
+        session.unlock(vault_id, dek, vault);
+        Ok(())
+    })
+    .await;
+
+    state.record_latency(started);
+    res
+}
+
+#[tauri::command]
+pub async fn enable_windows_hello(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut master_password: String,
+    key_file_path: Option<String>,
+) -> Result<(), String> {
+    require_unlocked(&state)?;
+
+    // Snapshot vault state under locks and re-verify Master Password before triggering OS prompt.
+    let verified = (|| -> Result<(VaultId, VaultHeader, DataEncryptionKey, Vault), String> {
+        let storage = state.storage.lock();
+        let (env, header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
+        let mut session = state.session.lock();
+
+        let kf_bytes = read_key_file(key_file_path.as_deref()).map_err(|e| e.to_string())?;
+        let (verified_dek, _) = Lifecycle::unlock_with_password(
+            &header,
+            &env.vault_id,
+            env.format_version,
+            &master_password,
+            kf_bytes.as_deref().map(|v| v.as_slice()),
+            &payload_ciphertext,
+        )
+        .map_err(|_| "Master password verification failed".to_string())?;
+
+        let session_dek = session.dek().map_err(|e| e.to_string())?;
+        if verified_dek.as_bytes() != session_dek.as_bytes() {
+            return Err("Session key mismatch; please lock and re-unlock vault".into());
+        }
+
+        let vault = session.vault().map_err(|e| e.to_string())?.clone();
+        Ok((env.vault_id, header, verified_dek, vault))
+    })();
+    master_password.zeroize();
+
+    let (vault_id, mut working_header, dek, vault) = verified?;
+    let initial_generation = working_header.generation;
+    let parent_hwnd = parent_hwnd_for_app(&app);
+    let provider = Arc::clone(&state.hello_provider);
+    let provider_cleanup = Arc::clone(&state.hello_provider);
+
+    let now = now_epoch_secs();
+    let (previous_cred, new_wh_slot) = tauri::async_runtime::spawn_blocking(move || {
+        let (prev_cred, _ciphertext) = Lifecycle::enroll_windows_hello(
+            &mut working_header,
+            &vault_id,
+            &dek,
+            &vault,
+            provider.as_ref(),
+            parent_hwnd,
+            now,
+        )?;
+        Ok::<_, VaultError>((prev_cred, working_header.windows_hello_slot))
+    })
+    .await
+    .map_err(|e| format!("Windows Hello enrollment worker failed: {}", e))?
+    .map_err(|e| e.to_string())?;
+
+    let enrolled_slot = new_wh_slot.ok_or_else(|| "Enrollment produced empty slot".to_string())?;
+    let new_cred_name = enrolled_slot.credential_name(&vault_id);
+
+    // Re-acquire locks cleanly to bind the enrolled slot onto the latest vault header & payload.
+    let commit_res = (|| -> Result<(), String> {
+        let storage = state.storage.lock();
+        let (env, mut latest_header, _) = storage.load().map_err(|e| e.to_string())?;
+        let mut session = state.session.lock();
+        if !session.is_unlocked() {
+            return Err("Session locked before Windows Hello enrollment could finish".into());
+        }
+        if env.vault_id != vault_id || latest_header.generation != initial_generation {
+            return Err("Vault changed concurrently during enrollment; please try again".into());
+        }
+
+        latest_header.windows_hello_slot = Some(enrolled_slot);
+        let active_dek = session.dek().map_err(|e| e.to_string())?.clone();
+        let active_vault = session.vault().map_err(|e| e.to_string())?.clone();
+
+        commit_active_vault(
+            &storage,
+            &env.vault_id,
+            &mut latest_header,
+            &active_dek,
+            &active_vault,
+            now_epoch_secs(),
+        )
+        .map_err(|e| e.to_string())
+    })();
+
+    if commit_res.is_err() {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = provider_cleanup.delete_key(&new_cred_name);
+        })
+        .await;
+        return commit_res;
+    }
+
+    if let Some(old_name) = previous_cred {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = provider_cleanup.delete_key(&old_name);
+        })
+        .await;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn disable_windows_hello(state: State<'_, AppState>) -> Result<(), String> {
+    require_unlocked(&state)?;
+
+    let old_cred = {
+        let storage = state.storage.lock();
+        let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+        let mut session = state.session.lock();
+
+        let dek = session.dek().map_err(|e| e.to_string())?.clone();
+        let vault = session.vault().map_err(|e| e.to_string())?.clone();
+        let now = now_epoch_secs();
+
+        let (removed_cred, p_ciphertext) =
+            Lifecycle::disable_windows_hello(&mut header, &env.vault_id, &dek, &vault, now)
+                .map_err(|e| e.to_string())?;
+
+        storage
+            .commit_atomic(&env.vault_id, &header, &p_ciphertext)
+            .map_err(|e| e.to_string())?;
+
+        removed_cred
+    };
+
+    if let Some(cred_name) = old_cred {
+        let provider = Arc::clone(&state.hello_provider);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = provider.delete_key(&cred_name);
+        })
+        .await;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn lock_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    {
+        let mut session = state.session.lock();
+        session.lock();
+    }
+    let _ = app.emit("vault://locked", "manual");
     Ok(())
 }
 
@@ -334,6 +639,8 @@ pub fn create_project(
     description: Option<String>,
 ) -> Result<(), String> {
     timed(&state, || {
+        require_unlocked(&state)?;
+
         let storage = state.storage.lock();
         let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
@@ -359,6 +666,8 @@ pub fn create_project(
 #[tauri::command]
 pub fn delete_project(state: State<'_, AppState>, project_name: String) -> Result<(), String> {
     timed(&state, || {
+        require_unlocked(&state)?;
+
         let storage = state.storage.lock();
         let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
@@ -461,42 +770,43 @@ pub fn set_secret(
     project_name: String,
     env_name: String,
     key: String,
-    value: String,
+    mut value: String,
     is_secret: bool,
     category: Option<String>,
 ) -> Result<(), String> {
     timed(&state, || {
-        let storage = state.storage.lock();
-        let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
-        let mut session = state.session.lock();
+        let res = (|| {
+            require_unlocked(&state)?;
 
-        let now = now_epoch_secs();
-        {
-            let vault = session.vault_mut().map_err(|e| e.to_string())?;
-            if vault.get_project_by_name(&project_name).is_none() {
-                let new_proj = Project::new(&project_name, None, now).map_err(|e| e.to_string())?;
-                vault.add_project(new_proj).map_err(|e| e.to_string())?;
+            let storage = state.storage.lock();
+            let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+            let mut session = state.session.lock();
+
+            let secret_val = SecretString::from(std::mem::take(&mut value));
+            let now = now_epoch_secs();
+            {
+                let vault = session.vault_mut().map_err(|e| e.to_string())?;
+                if vault.get_project_by_name(&project_name).is_none() {
+                    let new_proj =
+                        Project::new(&project_name, None, now).map_err(|e| e.to_string())?;
+                    vault.add_project(new_proj).map_err(|e| e.to_string())?;
+                }
+
+                let proj = vault.get_project_by_name_mut(&project_name).unwrap();
+                proj.set_variable(&env_name, &key, secret_val, is_secret, category, now)
+                    .map_err(|e| e.to_string())?;
             }
 
-            let proj = vault.get_project_by_name_mut(&project_name).unwrap();
-            proj.set_variable(
-                &env_name,
-                &key,
-                SecretString::from(value),
-                is_secret,
-                category,
-                now,
-            )
-            .map_err(|e| e.to_string())?;
-        }
+            let dek = session.dek().map_err(|e| e.to_string())?.clone();
+            let vault = session.vault().map_err(|e| e.to_string())?.clone();
 
-        let dek = session.dek().map_err(|e| e.to_string())?.clone();
-        let vault = session.vault().map_err(|e| e.to_string())?.clone();
+            commit_active_vault(&storage, &env.vault_id, &mut header, &dek, &vault, now)
+                .map_err(|e| e.to_string())?;
 
-        commit_active_vault(&storage, &env.vault_id, &mut header, &dek, &vault, now)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
+            Ok(())
+        })();
+        value.zeroize();
+        res
     })
 }
 
@@ -508,6 +818,8 @@ pub fn delete_secret(
     key: String,
 ) -> Result<(), String> {
     timed(&state, || {
+        require_unlocked(&state)?;
+
         let storage = state.storage.lock();
         let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
@@ -538,45 +850,52 @@ pub fn import_env(
     state: State<'_, AppState>,
     project_name: String,
     env_name: String,
-    content: String,
+    mut content: String,
     overwrite: bool,
 ) -> Result<usize, String> {
     timed(&state, || {
-        let storage = state.storage.lock();
-        let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
-        let mut session = state.session.lock();
+        let res = (|| {
+            require_unlocked(&state)?;
 
-        let parsed_vars = EnvParser::parse(&content).map_err(|e| e.to_string())?;
-        let count = parsed_vars.len();
-        let now = now_epoch_secs();
+            let storage = state.storage.lock();
+            let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+            let mut session = state.session.lock();
 
-        {
-            let vault = session.vault_mut().map_err(|e| e.to_string())?;
-            if vault.get_project_by_name(&project_name).is_none() {
-                let new_proj = Project::new(&project_name, None, now).map_err(|e| e.to_string())?;
-                vault.add_project(new_proj).map_err(|e| e.to_string())?;
-            }
+            let parsed_vars = EnvParser::parse(&content).map_err(|e| e.to_string())?;
+            let count = parsed_vars.len();
+            let now = now_epoch_secs();
 
-            let proj = vault.get_project_by_name_mut(&project_name).unwrap();
-            for (k, v) in parsed_vars {
-                let existing = proj
-                    .get_environment_variables(&env_name)
-                    .and_then(|list| list.iter().find(|item| item.key == k));
+            {
+                let vault = session.vault_mut().map_err(|e| e.to_string())?;
+                if vault.get_project_by_name(&project_name).is_none() {
+                    let new_proj =
+                        Project::new(&project_name, None, now).map_err(|e| e.to_string())?;
+                    vault.add_project(new_proj).map_err(|e| e.to_string())?;
+                }
 
-                if existing.is_none() || overwrite {
-                    proj.set_variable(&env_name, &k, v, true, None, now)
-                        .map_err(|e| e.to_string())?;
+                let proj = vault.get_project_by_name_mut(&project_name).unwrap();
+                for (k, v) in parsed_vars {
+                    let existing = proj
+                        .get_environment_variables(&env_name)
+                        .and_then(|list| list.iter().find(|item| item.key == k));
+
+                    if existing.is_none() || overwrite {
+                        proj.set_variable(&env_name, &k, v, true, None, now)
+                            .map_err(|e| e.to_string())?;
+                    }
                 }
             }
-        }
 
-        let dek = session.dek().map_err(|e| e.to_string())?.clone();
-        let vault = session.vault().map_err(|e| e.to_string())?.clone();
+            let dek = session.dek().map_err(|e| e.to_string())?.clone();
+            let vault = session.vault().map_err(|e| e.to_string())?.clone();
 
-        commit_active_vault(&storage, &env.vault_id, &mut header, &dek, &vault, now)
-            .map_err(|e| e.to_string())?;
+            commit_active_vault(&storage, &env.vault_id, &mut header, &dek, &vault, now)
+                .map_err(|e| e.to_string())?;
 
-        Ok(count)
+            Ok(count)
+        })();
+        content.zeroize();
+        res
     })
 }
 
@@ -611,60 +930,81 @@ pub fn export_env(
 #[tauri::command]
 pub fn change_master_password(
     state: State<'_, AppState>,
-    old_password: String,
-    new_password: String,
+    mut old_password: String,
+    mut new_password: String,
+    old_key_file_path: Option<String>,
+    new_key_file_path: Option<String>,
 ) -> Result<(), String> {
-    if new_password.len() < 12 {
-        return Err("New master password must be at least 12 characters long".into());
-    }
+    let res = (|| {
+        require_unlocked(&state)?;
+        if new_password.len() < 12 {
+            return Err("New master password must be at least 12 characters long".into());
+        }
 
-    let storage = state.storage.lock();
-    let (env, mut header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
-    let mut session = state.session.lock();
+        let storage = state.storage.lock();
+        let (env, mut header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
+        let mut session = state.session.lock();
 
-    // Verify old password
-    let (current_dek, _) = Lifecycle::unlock_with_password(
-        &header,
-        &env.vault_id,
-        &old_password,
-        None,
-        &payload_ciphertext,
-    )
-    .map_err(|_| "Current master password verification failed".to_string())?;
+        let old_kf = read_key_file(old_key_file_path.as_deref()).map_err(|e| e.to_string())?;
+        let new_kf = match new_key_file_path.as_deref() {
+            Some(p) if !p.trim().is_empty() => read_key_file(Some(p)).map_err(|e| e.to_string())?,
+            _ => old_kf.clone(),
+        };
 
-    let now = now_epoch_secs();
-    Lifecycle::change_master_password(
-        &mut header,
-        &env.vault_id,
-        &current_dek,
-        &new_password,
-        None,
-        now,
-    )
-    .map_err(|e| e.to_string())?;
+        // Verify old password & decrypt current vault payload cleanly
+        let (current_dek, current_vault) = Lifecycle::unlock_with_password(
+            &header,
+            &env.vault_id,
+            env.format_version,
+            &old_password,
+            old_kf.as_deref().map(|v| v.as_slice()),
+            &payload_ciphertext,
+        )
+        .map_err(|_| "Current master password verification failed".to_string())?;
 
-    storage
-        .commit_atomic(&env.vault_id, &header, &payload_ciphertext)
+        let now = now_epoch_secs();
+        let new_ciphertext = Lifecycle::change_master_password(
+            &mut header,
+            &env.vault_id,
+            &current_dek,
+            &current_vault,
+            &new_password,
+            new_kf.as_deref().map(|v| v.as_slice()),
+            now,
+        )
         .map_err(|e| e.to_string())?;
 
-    session.touch().map_err(|e| e.to_string())?;
-    Ok(())
+        storage
+            .commit_atomic(&env.vault_id, &header, &new_ciphertext)
+            .map_err(|e| e.to_string())?;
+
+        session.touch().map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+
+    old_password.zeroize();
+    new_password.zeroize();
+    res
 }
 
 #[tauri::command]
 pub fn rotate_recovery_code(state: State<'_, AppState>) -> Result<String, String> {
+    require_unlocked(&state)?;
+
     let storage = state.storage.lock();
-    let (env, mut header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
+    let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
     let mut session = state.session.lock();
 
     let dek = session.dek().map_err(|e| e.to_string())?.clone();
+    let vault = session.vault().map_err(|e| e.to_string())?.clone();
     let now = now_epoch_secs();
 
-    let new_secret = Lifecycle::rotate_recovery_code(&mut header, &env.vault_id, &dek, now)
-        .map_err(|e| e.to_string())?;
+    let (new_secret, new_ciphertext) =
+        Lifecycle::rotate_recovery_code(&mut header, &env.vault_id, &dek, &vault, now)
+            .map_err(|e| e.to_string())?;
 
     storage
-        .commit_atomic(&env.vault_id, &header, &payload_ciphertext)
+        .commit_atomic(&env.vault_id, &header, &new_ciphertext)
         .map_err(|e| e.to_string())?;
 
     Ok(new_secret.to_formatted_code())
@@ -684,30 +1024,53 @@ pub fn create_backup(
             parent.join(format!("vault.devvault.{}.bak", now))
         }
     };
-    storage
-        .create_backup(&dest)
-        .map_err(|e| e.to_string())?;
+    storage.create_backup(&dest).map_err(|e| e.to_string())?;
 
     Ok(dest.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-pub fn reset_vault(state: State<'_, AppState>) -> Result<(), String> {
+pub async fn reset_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     {
         let mut session = state.session.lock();
         session.lock();
     }
 
-    let storage = state.storage.lock();
-    if storage.exists() {
-        let vault_path = storage.vault_path();
-        let parent = vault_path.parent().unwrap_or_else(|| Path::new("."));
-        let backup_path = parent.join(format!("vault.devvault.{}.reset.bak", now_epoch_secs()));
-        let _ = storage.create_backup(&backup_path);
-        fs::remove_file(vault_path)
-            .map_err(|e| format!("Failed to remove existing vault file: {}", e))?;
+    let wh_cred_to_delete = {
+        let storage = state.storage.lock();
+        let cred = if storage.exists() {
+            match storage.load() {
+                Ok((env, header, _)) => header
+                    .windows_hello_slot
+                    .as_ref()
+                    .map(|s| s.credential_name(&env.vault_id)),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+
+        if storage.exists() {
+            let vault_path = storage.vault_path();
+            let parent = vault_path.parent().unwrap_or_else(|| Path::new("."));
+            let backup_path =
+                parent.join(format!("vault.devvault.{}.reset.bak", now_epoch_secs()));
+            let _ = storage.create_backup(&backup_path);
+            fs::remove_file(vault_path)
+                .map_err(|e| format!("Failed to remove existing vault file: {}", e))?;
+        }
+        cred
+    };
+
+    if let Some(cred_name) = wh_cred_to_delete {
+        let provider = Arc::clone(&state.hello_provider);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = provider.delete_key(&cred_name);
+        })
+        .await;
     }
 
+    let _ = app.emit("vault://locked", "reset");
     Ok(())
 }
 
@@ -732,21 +1095,19 @@ pub fn verify_integrity(state: State<'_, AppState>) -> Result<IntegrityReportDto
 
             if session.is_unlocked() {
                 if let Ok(dek) = session.dek() {
-                    let p_aad = vault_crypto::payload_aad(
-                        &env.vault_id,
-                        1,
-                        header.schema_version,
-                        header.generation,
-                    );
-                    valid_payload = Some(
-                        vault_crypto::decrypt_payload(
-                            dek,
-                            &header.payload_nonce,
-                            &payload,
-                            &p_aad,
-                        )
-                        .is_ok(),
-                    );
+                    if let Ok(p_aad) = header.payload_aad(&env.vault_id, env.format_version) {
+                        valid_payload = Some(
+                            vault_crypto::decrypt_payload(
+                                dek,
+                                &header.payload_nonce,
+                                &payload,
+                                &p_aad,
+                            )
+                            .is_ok(),
+                        );
+                    } else {
+                        valid_payload = Some(false);
+                    }
                 }
             }
 

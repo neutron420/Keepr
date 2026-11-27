@@ -124,7 +124,9 @@ pub fn combine_into_kek(
     key_file_bytes: Option<&[u8]>,
     vault_id: &VaultId,
 ) -> VaultResult<KeyEncryptionKey> {
-    let mut ikm = Vec::with_capacity(32 + key_file_bytes.map_or(0, |k| k.len()));
+    let mut ikm = zeroize::Zeroizing::new(Vec::with_capacity(
+        32 + key_file_bytes.map_or(0, |k| k.len()),
+    ));
     ikm.extend_from_slice(password_key.as_bytes());
     if let Some(kf) = key_file_bytes {
         ikm.extend_from_slice(kf);
@@ -133,6 +135,31 @@ pub fn combine_into_kek(
     let hk = Hkdf::<Sha256>::new(Some(vault_id.as_bytes()), &ikm);
     let mut kek = [0u8; 32];
     hk.expand(b"devvault:kek:v1", &mut kek)
+        .map_err(|_| VaultError::AeadError)?;
+
+    Ok(KeyEncryptionKey::from_bytes(kek))
+}
+
+/// Derive a 32-byte Key Encryption Key (KEK) from a deterministic Windows Hello signature
+/// using HKDF-SHA256 bound to vault_id, slot_id, and random hkdf_salt.
+pub fn derive_windows_hello_kek(
+    signature: &[u8],
+    hkdf_salt: &[u8; 32],
+    vault_id: &VaultId,
+    slot_id: &[u8; 16],
+) -> VaultResult<KeyEncryptionKey> {
+    if signature.is_empty() {
+        return Err(VaultError::InvalidCredentials);
+    }
+
+    let mut info = Vec::with_capacity(18 + 16 + 16);
+    info.extend_from_slice(b"devvault:wh:kek:v1");
+    info.extend_from_slice(vault_id.as_bytes());
+    info.extend_from_slice(slot_id);
+
+    let hk = Hkdf::<Sha256>::new(Some(hkdf_salt), signature);
+    let mut kek = [0u8; 32];
+    hk.expand(&info, &mut kek)
         .map_err(|_| VaultError::AeadError)?;
 
     Ok(KeyEncryptionKey::from_bytes(kek))

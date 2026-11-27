@@ -7,17 +7,37 @@ import { useEffect, useState } from "react";
 import type { DashboardMetrics } from "../types";
 
 const LATENCY_SERIES = [
-  { key: "p99", label: "P99", color: "#D41F12" },
-  { key: "p95", label: "P95", color: "#F37A00" },
-  { key: "p75", label: "P75", color: "#62C9D4" },
-  { key: "p50", label: "P50", color: "#007292" },
+  {
+    key: "p99",
+    label: "Peak",
+    tooltip: "Peak (P99) — Slowest 1% of vault operations",
+    color: "#D41F12",
+  },
+  {
+    key: "p95",
+    label: "Heavy",
+    tooltip: "Heavy Load (P95) — 95th percentile response time",
+    color: "#F37A00",
+  },
+  {
+    key: "p75",
+    label: "Busy",
+    tooltip: "Busy Load (P75) — 75th percentile response time",
+    color: "#62C9D4",
+  },
+  {
+    key: "p50",
+    label: "Typical",
+    tooltip: "Typical / Median (P50) — Everyday vault speed",
+    color: "#007292",
+  },
 ] as const;
 
 const latencyChartConfig = {
-  p99: { label: "P99", colors: { light: ["#f87171"], dark: ["#D41F12"] } },
-  p95: { label: "P95", colors: { light: ["#fbbf24"], dark: ["#F37A00"] } },
-  p75: { label: "P75", colors: { light: ["#60a5fa"], dark: ["#62C9D4"] } },
-  p50: { label: "P50", colors: { light: ["#93c5fd"], dark: ["#007292"] } },
+  p99: { label: "Peak (P99)", colors: { light: ["#f87171"], dark: ["#D41F12"] } },
+  p95: { label: "Heavy (P95)", colors: { light: ["#fbbf24"], dark: ["#F37A00"] } },
+  p75: { label: "Busy (P75)", colors: { light: ["#60a5fa"], dark: ["#62C9D4"] } },
+  p50: { label: "Typical (P50)", colors: { light: ["#93c5fd"], dark: ["#007292"] } },
 } satisfies AreaChartConfig;
 
 export function EChartsLatencyAreaChart({ metrics }: { metrics: DashboardMetrics | null }) {
@@ -44,20 +64,25 @@ export function EChartsLatencyAreaChart({ metrics }: { metrics: DashboardMetrics
 
   return (
     <div className="flex h-full w-full flex-col p-4">
-      <div className="grid grid-cols-2 gap-y-2 sm:grid-cols-4 sm:gap-y-4">
-        {LATENCY_SERIES.map(({ key, label, color }) => {
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-muted-foreground text-xs font-medium">Vault Speed</span>
+        <span className="text-muted-foreground/80 text-[11px]">Response Time</span>
+      </div>
+      <div className="grid grid-cols-2 gap-y-2 sm:grid-cols-4 sm:gap-y-3">
+        {LATENCY_SERIES.map(({ key, label, tooltip, color }) => {
           const latest = latestPoint[key];
           return (
             <button
               key={key}
               type="button"
+              title={tooltip}
               onClick={() => setSelected((prev) => (prev === key ? null : key))}
               className={cn(
-                "border-border flex cursor-pointer flex-row items-center gap-1.5 px-3 text-left transition-opacity sm:flex-col sm:items-start sm:gap-1.5 sm:px-4 sm:first:pl-1 sm:[&:not(:first-child)]:border-l [&:nth-child(even)]:border-l",
+                "border-border flex cursor-pointer flex-row items-center gap-1.5 px-2.5 text-left transition-opacity sm:flex-col sm:items-start sm:gap-1 sm:px-2.5 sm:first:pl-0.5 sm:[&:not(:first-child)]:border-l [&:nth-child(even)]:border-l",
                 selected !== null && selected !== key && "opacity-40",
               )}
             >
-              <div className="text-primary flex items-center gap-1.5 text-xs font-medium sm:gap-2">
+              <div className="text-primary flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap sm:text-xs">
                 <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: color }} />
                 {label}
               </div>
@@ -78,7 +103,7 @@ export function EChartsLatencyAreaChart({ metrics }: { metrics: DashboardMetrics
         data={chartData}
         config={latencyChartConfig}
         xDataKey="time"
-        className="mt-4 min-h-0 w-full flex-1"
+        className="mt-2.5 min-h-0 w-full flex-1"
         curveType="linear"
         enableHoverHighlight
         selectedDataKey={selected}
@@ -87,7 +112,7 @@ export function EChartsLatencyAreaChart({ metrics }: { metrics: DashboardMetrics
         <EChartsAreaChart.Grid />
         <EChartsAreaChart.XAxis
           dataKey="time"
-          label="Vault Ops Time"
+          label="Activity Time"
           tickFormatter={(value) => value}
         />
         <EChartsAreaChart.YAxis />

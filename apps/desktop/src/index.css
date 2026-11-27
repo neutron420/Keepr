@@ -137,3 +137,32 @@ dialog.keepr-dialog::backdrop {
   background-color: rgba(15, 23, 42, 0.42);
   backdrop-filter: blur(4px);
 }
+
+/* Forced-colors-safe tab underline indicator and deferred invalid highlight */
+[role="tab"].keepr-tab {
+  position: relative;
+}
+
+[role="tab"].keepr-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2px solid var(--foreground);
+}
+
+input.keepr-field:user-invalid,
+input.keepr-field[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}

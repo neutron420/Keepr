@@ -1,14 +1,21 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { toast } from "sonner";
 import { VaultStatus, Project, SecretSummary, DashboardMetrics } from "./types";
-import { api } from "./api";
+import { api, isTauriEnvironment } from "./api";
 import { DashboardShell } from "./components/DashboardShell";
 import AuthForm from "./components/ui/auth-form";
 import OnboardingView from "./components/OnboardingView";
 import { SecretModal } from "./components/SecretModal";
 import { ProjectModal } from "./components/ProjectModal";
 import { EnvImportExportModal } from "./components/EnvImportExportModal";
-import { SettingsModal } from "./components/SettingsModal";
 import { AuditModal } from "./components/AuditModal";
+import { ConfirmDialog } from "./components/ConfirmDialog";
+
+type PendingDelete =
+  | { kind: "project"; name: string }
+  | { kind: "secret"; key: string; projectName: string; envName: string }
+  | null;
 
 export const App: React.FC = () => {
   const [status, setStatus] = useState<VaultStatus | null>(null);
@@ -21,18 +28,35 @@ export const App: React.FC = () => {
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
 
   // Modals
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [isSecretModalOpen, setIsSecretModalOpen] = useState(false);
   const [editingSecret, setEditingSecret] = useState<SecretSummary | null>(null);
   const [isImportExportOpen, setIsImportExportOpen] = useState(false);
   const [importExportMode, setImportExportMode] = useState<"import" | "export">("import");
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete>(null);
+  const [isDeletingTarget, setIsDeletingTarget] = useState(false);
+
+  const clearClientVaultState = useCallback(() => {
+    setProjects([]);
+    setSelectedProject(null);
+    setSecrets([]);
+    setMetrics(null);
+    setEditingSecret(null);
+    setIsSecretModalOpen(false);
+    setIsProjectModalOpen(false);
+    setIsImportExportOpen(false);
+    setIsAuditOpen(false);
+    setPendingDelete(null);
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
       const s = await api.getStatus();
       setStatus(s);
+      if (!s.is_unlocked) {
+        clearClientVaultState();
+      }
       return s;
     } catch (err) {
       console.error("Status fetch failed:", err);
@@ -40,7 +64,7 @@ export const App: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearClientVaultState]);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -103,6 +127,39 @@ export const App: React.FC = () => {
     }
   }, [status?.is_unlocked, selectedProject, activeEnv, loadSecrets, loadMetrics]);
 
+  const handleLock = useCallback(async () => {
+    try {
+      await api.lockVault();
+      clearClientVaultState();
+      setShowOnboarding(false);
+      await refreshStatus();
+    } catch (err) {
+      console.error("Lock error:", err);
+    }
+  }, [clearClientVaultState, refreshStatus]);
+
+  // Listen for backend OS lock, sleep, or idle-timeout events and wipe React memory immediately
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+    let unlisten: (() => void) | undefined;
+    listen<string>("vault://locked", (event) => {
+      clearClientVaultState();
+      setShowOnboarding(false);
+      refreshStatus();
+      if (event.payload === "idle_timeout") {
+        toast.info("Vault auto-locked due to inactivity.");
+      } else if (event.payload && event.payload !== "manual" && event.payload !== "reset") {
+        toast.info("Vault locked on Windows session change.");
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [clearClientVaultState, refreshStatus]);
+
   // Keyboard shortcut Ctrl+L / Cmd+L to lock vault
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -113,17 +170,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  const handleLock = async () => {
-    try {
-      await api.lockVault();
-      setShowOnboarding(false);
-      await refreshStatus();
-    } catch (err) {
-      console.error("Lock error:", err);
-    }
-  };
+  }, [handleLock]);
 
   const handleCreateProject = async (name: string, description?: string) => {
     try {
@@ -132,21 +179,15 @@ export const App: React.FC = () => {
       await loadProjects();
       await refreshStatus();
       await loadMetrics();
+      toast.success(`Project '${name}' created`);
     } catch (err) {
-      alert("Failed to create project: " + err);
+      toast.error("Failed to create project", { description: String(err) });
     }
   };
 
-  const handleDeleteProject = async (name: string) => {
-    try {
-      await api.deleteProject(name);
-      await loadProjects();
-      await refreshStatus();
-      await loadMetrics();
-    } catch (err) {
-      alert("Failed to delete project: " + err);
-    }
-  };
+  const handleDeleteProject = useCallback((name: string) => {
+    setPendingDelete({ kind: "project", name });
+  }, []);
 
   const handleSaveSecret = async (
     key: string,
@@ -171,20 +212,55 @@ export const App: React.FC = () => {
       await refreshStatus();
       await loadMetrics();
     } catch (err) {
-      alert("Failed to save secret: " + err);
+      toast.error("Failed to save secret", { description: String(err) });
     }
   };
 
-  const handleDeleteSecret = async (key: string) => {
-    if (!selectedProject) return;
+  const handleDeleteSecret = useCallback(
+    (key: string) => {
+      if (!selectedProject) return;
+      setPendingDelete({
+        kind: "secret",
+        key,
+        projectName: selectedProject.name,
+        envName: activeEnv,
+      });
+    },
+    [selectedProject, activeEnv]
+  );
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
     try {
-      await api.deleteSecret(selectedProject.name, activeEnv, key);
-      await loadSecrets();
-      await loadProjects();
-      await refreshStatus();
-      await loadMetrics();
+      setIsDeletingTarget(true);
+      if (pendingDelete.kind === "project") {
+        await api.deleteProject(pendingDelete.name);
+        await loadProjects();
+        await refreshStatus();
+        await loadMetrics();
+        toast.success(`Project '${pendingDelete.name}' deleted`);
+      } else {
+        await api.deleteSecret(
+          pendingDelete.projectName,
+          pendingDelete.envName,
+          pendingDelete.key
+        );
+        await loadSecrets();
+        await loadProjects();
+        await refreshStatus();
+        await loadMetrics();
+        toast.success(`Secret '${pendingDelete.key}' deleted`);
+      }
+      setPendingDelete(null);
     } catch (err) {
-      alert("Failed to delete secret: " + err);
+      toast.error(
+        pendingDelete.kind === "project"
+          ? "Failed to delete project"
+          : "Failed to delete secret",
+        { description: String(err) }
+      );
+    } finally {
+      setIsDeletingTarget(false);
     }
   };
 
@@ -257,8 +333,8 @@ export const App: React.FC = () => {
           setIsImportExportOpen(true);
         }}
         onSecretActivity={loadMetrics}
+        onRefreshStatus={refreshStatus}
         onLock={handleLock}
-        onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenAudit={() => setIsAuditOpen(true)}
       />
 
@@ -295,16 +371,32 @@ export const App: React.FC = () => {
         }}
       />
 
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        status={status}
-        onRefreshStatus={refreshStatus}
-      />
-
       <AuditModal
         isOpen={isAuditOpen}
         onClose={() => setIsAuditOpen(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={handleConfirmDelete}
+        isSubmitting={isDeletingTarget}
+        badgeLabel={
+          pendingDelete?.kind === "project" ? "Delete Project" : "Delete Secret"
+        }
+        title={
+          pendingDelete?.kind === "project"
+            ? `Delete '${pendingDelete.name}'?`
+            : `Delete '${pendingDelete?.key ?? ""}'?`
+        }
+        description={
+          pendingDelete?.kind === "project"
+            ? `This will permanently remove project '${pendingDelete.name}' and all of its encrypted secrets across every environment.`
+            : `This will permanently remove secret '${pendingDelete?.key ?? ""}' from '${pendingDelete?.projectName ?? ""}' (${pendingDelete?.envName ?? ""}).`
+        }
+        confirmLabel={
+          pendingDelete?.kind === "project" ? "Delete Project" : "Delete Secret"
+        }
       />
     </div>
   );

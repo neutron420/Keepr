@@ -11,6 +11,6 @@ vault-crypto.workspace = true
 vault-core.workspace = true
 vault-storage.workspace = true
 vault-session.workspace = true
-vault-platform.workspace = true
+vault-platform = { path = "../../crates/vault-platform", features = ["test-util"] }
 tempfile.workspace = true
 proptest.workspace = true

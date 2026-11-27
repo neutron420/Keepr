@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
   VaultStatus,
+  WindowsHelloStatus,
   SetupResult,
   Project,
   SecretSummary,
@@ -30,9 +31,40 @@ export const api = {
         vault_path: "Desktop Application Required",
         project_count: 0,
         auto_lock_seconds: 900,
+        windows_hello_enabled: false,
+        windows_hello_available: false,
       };
     }
     return await safeInvoke<VaultStatus>("get_vault_status");
+  },
+
+  getWindowsHelloStatus: async (): Promise<WindowsHelloStatus> => {
+    if (!isTauriEnvironment()) {
+      return {
+        available: false,
+        enabled: false,
+        unavailable_reason: "Windows Hello is only available inside Keepr desktop.",
+      };
+    }
+    return await safeInvoke<WindowsHelloStatus>("get_windows_hello_status");
+  },
+
+  enableWindowsHello: async (
+    masterPassword: string,
+    keyFilePath?: string
+  ): Promise<void> => {
+    return await safeInvoke<void>("enable_windows_hello", {
+      masterPassword,
+      keyFilePath: keyFilePath || null,
+    });
+  },
+
+  disableWindowsHello: async (): Promise<void> => {
+    return await safeInvoke<void>("disable_windows_hello");
+  },
+
+  unlockWithWindowsHello: async (): Promise<void> => {
+    return await safeInvoke<void>("unlock_with_windows_hello");
   },
 
   setupVault: async (

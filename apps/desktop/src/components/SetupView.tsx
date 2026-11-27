@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { toast } from "sonner";
 import {
   Eye,
   EyeOff,
@@ -45,15 +46,19 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
   const handleStep1Submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isTauriEnvironment()) {
-      return alert(
-        "Keepr is currently running inside Chrome (web browser).\n\nPlease launch the native desktop application ('keepr-desktop.exe' or 'npm run tauri dev') so Keepr can encrypt and save your vault container locally."
-      );
+      toast.error("Desktop application required", {
+        description:
+          "Please launch keepr-desktop.exe or run 'npm run tauri dev' so Keepr can encrypt and save your vault container locally.",
+      });
+      return;
     }
     if (!hasMinLength) {
-      return alert("Password must be at least 12 characters long");
+      toast.error("Password must be at least 12 characters long");
+      return;
     }
     if (password !== confirmPassword) {
-      return alert("Passwords do not match");
+      toast.error("Passwords do not match");
+      return;
     }
 
     try {
@@ -65,7 +70,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
       setRecoveryCode(res.recovery_code);
       setStep(2);
     } catch (err) {
-      alert("Vault setup failed: " + err);
+      toast.error("Vault setup failed", { description: String(err) });
     } finally {
       setLoading(false);
     }
@@ -79,7 +84,8 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
 
   const handleFinish = () => {
     if (!acknowledged) {
-      return alert("Please acknowledge that you have safely stored your recovery code.");
+      toast.error("Please acknowledge that you have safely stored your recovery code.");
+      return;
     }
     onSetupSuccess();
   };

@@ -4,6 +4,7 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use vault_platform::hello::{PlatformHelloProvider, WindowsHelloProvider};
 use vault_session::SessionManager;
 use vault_storage::StorageEngine;
 
@@ -29,6 +30,7 @@ fn nearest_rank(sorted: &[u64], pct: usize) -> u64 {
 pub struct AppState {
     pub storage: Arc<Mutex<StorageEngine>>,
     pub session: Arc<Mutex<SessionManager>>,
+    pub hello_provider: Arc<dyn PlatformHelloProvider>,
     pub vault_path: PathBuf,
     pub latency_samples: Arc<Mutex<Vec<u64>>>,
     pub latency_history: Arc<Mutex<Vec<LatencySnapshot>>>,
@@ -43,6 +45,7 @@ impl AppState {
         Self {
             storage: Arc::new(Mutex::new(storage)),
             session: Arc::new(Mutex::new(session)),
+            hello_provider: Arc::new(WindowsHelloProvider),
             vault_path,
             latency_samples: Arc::new(Mutex::new(Vec::new())),
             latency_history: Arc::new(Mutex::new(Vec::new())),
@@ -96,15 +99,12 @@ pub fn resolve_vault_path() -> PathBuf {
     let keepr_path = PathBuf::from(&app_data).join("Keepr").join("vault.devvault");
     let legacy_path = PathBuf::from(&app_data).join("DevVault").join("vault.devvault");
 
-    // If Keepr path exists, use it
     if keepr_path.exists() {
         return keepr_path;
     }
-    // If legacy DevVault exists, use it
     if legacy_path.exists() {
         return legacy_path;
     }
 
-    // Default to Keepr path
     keepr_path
 }

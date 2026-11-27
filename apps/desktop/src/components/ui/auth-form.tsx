@@ -12,6 +12,7 @@ import {
   Copy,
   Check,
   AlertCircle,
+  Fingerprint,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { ShaderBackground } from "@/components/ui/shader-background";
@@ -56,12 +57,36 @@ export const AuthForm: React.FC<AuthFormProps> = ({
 
   const [confirmReplaceVault, setConfirmReplaceVault] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [helloLoading, setHelloLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const windowsHelloEnabled = Boolean(status?.windows_hello_enabled);
+  const windowsHelloAvailable = Boolean(status?.windows_hello_available);
 
   const switchMode = (next: "login" | "register" | "recovery") => {
     setMode(next);
     setError(null);
     setConfirmReplaceVault(false);
+  };
+
+  const handleWindowsHelloUnlock = async () => {
+    if (!isTauriEnvironment()) {
+      setError(
+        "Keepr is open in a browser tab. Launch keepr-desktop.exe or run 'npm run tauri dev' to unlock with Windows Hello.",
+      );
+      return;
+    }
+
+    try {
+      setHelloLoading(true);
+      setError(null);
+      await api.unlockWithWindowsHello();
+      setPassword("");
+      onSuccess();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setHelloLoading(false);
+    }
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -92,6 +117,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         useKeyFile && keyFilePath.trim() ? keyFilePath.trim() : undefined,
         undefined,
       );
+      setPassword("");
       onSuccess();
     } catch (err) {
       setError(String(err));
@@ -138,6 +164,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         password,
         useKeyFile && keyFilePath.trim() ? keyFilePath.trim() : undefined,
       );
+      setPassword("");
+      setConfirmPassword("");
       setGeneratedRecoveryCode(res.recovery_code);
       setConfirmReplaceVault(false);
     } catch (err) {
@@ -267,23 +295,33 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             <>
               <Header mode={mode} onSwitchMode={switchMode} vaultExists={vaultExists} />
 
-              <ActionButtons
-                mode={mode}
-                useKeyFile={useKeyFile}
-                vaultExists={vaultExists}
-                onToggleKeyFile={() => setUseKeyFile((prev) => !prev)}
-                onToggleRecovery={() =>
-                  switchMode(mode === "recovery" ? (vaultExists ? "login" : "register") : "recovery")
-                }
-                onResetVault={() => setConfirmReplaceVault((prev) => !prev)}
-              />
-
-              <Divider />
-
               {error && (
                 <div className="mb-4 flex items-center gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                   <AlertCircle className="size-4 shrink-0 text-rose-500" />
                   <span className="break-words">{error}</span>
+                </div>
+              )}
+
+              {mode === "login" && vaultExists && windowsHelloEnabled && (
+                <div className="mb-4 rounded-lg border border-blue-200/80 bg-white/95 p-3 shadow-xs">
+                  <button
+                    type="button"
+                    onClick={handleWindowsHelloUnlock}
+                    disabled={loading || helloLoading || !windowsHelloAvailable}
+                    className="flex w-full items-center justify-center gap-2 rounded-md border border-blue-600/20 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-800 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Fingerprint className="size-4 text-blue-600" />
+                    <span>
+                      {helloLoading
+                        ? "Waiting for Windows Hello..."
+                        : "Unlock with Windows Hello"}
+                    </span>
+                  </button>
+                  {!windowsHelloAvailable && status?.windows_hello_reason && (
+                    <p className="mt-2 text-center text-[11px] text-amber-700">
+                      {status.windows_hello_reason} Use Master Password or Recovery Key below.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -294,33 +332,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                     Creating a new vault will move your previous locked file to a `.reset.bak`
                     backup. Click &ldquo;Create account&rdquo; again to proceed.
                   </p>
-                </div>
-              )}
-
-              {confirmReplaceVault && mode !== "register" && vaultExists && (
-                <div className="mb-4 rounded-md border border-rose-300 bg-rose-50/95 p-3 text-xs text-rose-900">
-                  <p className="font-semibold">Reset locked vault &amp; start fresh?</p>
-                  <p className="mt-1 text-rose-800">
-                    Your previous vault will be safely backed up as `.reset.bak` so you can create a
-                    fresh account immediately.
-                  </p>
-                  <div className="mt-3 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReplaceVault(false)}
-                      className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleResetVault}
-                      disabled={loading}
-                      className="rounded-md bg-rose-600 px-3 py-1.5 font-medium text-white hover:bg-rose-700"
-                    >
-                      {loading ? "Resetting..." : "Confirm Reset Vault"}
-                    </button>
-                  </div>
                 </div>
               )}
 
@@ -389,6 +400,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
                       >
                         {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -458,7 +470,45 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 />
               )}
 
-              <TermsAndConditions />
+              <Divider />
+
+              {confirmReplaceVault && mode !== "register" && vaultExists && (
+                <div className="mb-4 rounded-md border border-rose-300 bg-rose-50/95 p-3 text-xs text-rose-900">
+                  <p className="font-semibold">Reset locked vault &amp; start fresh?</p>
+                  <p className="mt-1 text-rose-800">
+                    Your previous vault will be safely backed up as `.reset.bak` so you can create a
+                    fresh account immediately.
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReplaceVault(false)}
+                      className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 font-medium text-zinc-700 hover:bg-zinc-100"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetVault}
+                      disabled={loading}
+                      className="rounded-md bg-rose-600 px-3 py-1.5 font-medium text-white hover:bg-rose-700"
+                    >
+                      {loading ? "Resetting..." : "Confirm Reset Vault"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <ActionButtons
+                mode={mode}
+                useKeyFile={useKeyFile}
+                vaultExists={vaultExists}
+                onToggleKeyFile={() => setUseKeyFile((prev) => !prev)}
+                onToggleRecovery={() =>
+                  switchMode(mode === "recovery" ? (vaultExists ? "login" : "register") : "recovery")
+                }
+                onResetVault={() => setConfirmReplaceVault((prev) => !prev)}
+              />
             </>
           )}
         </motion.div>
@@ -542,7 +592,7 @@ const ActionButtons: React.FC<{
   onToggleRecovery: () => void;
   onResetVault: () => void;
 }> = ({ mode, useKeyFile, vaultExists, onToggleKeyFile, onToggleRecovery, onResetVault }) => (
-  <div className="mb-6 space-y-3">
+  <div className="space-y-3">
     <div className="grid grid-cols-2 gap-3">
       <ActionButton type="button" onClick={onToggleKeyFile} icon={<FileKey size={16} />}>
         {useKeyFile ? "Hide Key-File" : "Key-File"}
@@ -557,7 +607,7 @@ const ActionButtons: React.FC<{
           onClick={onResetVault}
           icon={<RotateCcw size={15} />}
         >
-          Forgot password? Reset Vault &amp; Start Fresh
+          Reset Vault &amp; Start Fresh
         </ActionButton>
       )}
     </div>
@@ -662,6 +712,7 @@ const LoginForm: React.FC<{
         <button
           type="button"
           onClick={onToggleShowPassword}
+          aria-label={showPassword ? "Hide password" : "Show password"}
           className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
         >
           {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -689,15 +740,6 @@ const LoginForm: React.FC<{
       {loading ? "Unsealing Argon2id Vault..." : "Sign in"}
     </Button>
   </form>
-);
-
-const TermsAndConditions: React.FC = () => (
-  <div className="mt-6 text-center">
-    <p className="inline-block rounded-md bg-white/75 px-3 py-1.5 text-xs text-zinc-700 backdrop-blur-xs">
-      100% offline local-first encryption (Argon2id + XChaCha20-Poly1305). Your keys stay on your
-      device.
-    </p>
-  </div>
 );
 
 export default AuthForm;

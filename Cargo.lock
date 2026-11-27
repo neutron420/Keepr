@@ -2095,6 +2095,7 @@ dependencies = [
  "vault-platform",
  "vault-session",
  "vault-storage",
+ "zeroize",
 ]
 
 [[package]]
@@ -4462,6 +4463,7 @@ version = "0.1.0"
 dependencies = [
  "ciborium",
  "proptest",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4469,6 +4471,7 @@ dependencies = [
  "uuid",
  "vault-common",
  "vault-crypto",
+ "vault-platform",
  "zeroize",
 ]
 
@@ -4508,9 +4511,13 @@ dependencies = [
 name = "vault-platform"
 version = "0.1.0"
 dependencies = [
+ "sha2 0.10.9",
  "thiserror 1.0.69",
  "vault-common",
+ "windows",
+ "windows-core",
  "windows-sys 0.59.0",
+ "zeroize",
 ]
 
 [[package]]

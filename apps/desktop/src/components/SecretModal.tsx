@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useState } from "react";
-import { ArrowRightIcon, KeyRoundIcon, SparklesIcon } from "lucide-react";
+import { ArrowRightIcon, KeyRoundIcon } from "lucide-react";
 import { KeeprCardModal } from "./KeeprPatternCard";
 import { SecretSummary } from "../types";
 import { api } from "../api";
@@ -63,18 +63,6 @@ export const SecretModal: React.FC<SecretModalProps> = ({
     }
   }, [editingSecret, isOpen, projectName, envName]);
 
-  const handleGenerateSecret = () => {
-    const chars =
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_!@#$%^&*()";
-    let gen = "";
-    const array = new Uint8Array(32);
-    crypto.getRandomValues(array);
-    for (let i = 0; i < array.length; i++) {
-      gen += chars[array[i] % chars.length];
-    }
-    setValue(gen);
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedKey = key.trim();
@@ -129,21 +117,9 @@ export const SecretModal: React.FC<SecretModalProps> = ({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <Label htmlFor={valueInputId}>
-              Value <span aria-hidden="true">*</span>
-            </Label>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={handleGenerateSecret}
-              className="text-amber-700 hover:text-amber-800"
-            >
-              <SparklesIcon aria-hidden="true" className="size-3.5 text-amber-500" />
-              Generate 32-char Secret
-            </Button>
-          </div>
+          <Label htmlFor={valueInputId}>
+            Value <span aria-hidden="true">*</span>
+          </Label>
           <Textarea
             id={valueInputId}
             name="secretValue"

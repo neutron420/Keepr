@@ -44,6 +44,25 @@ impl SessionManager {
         true
     }
 
+    /// Actively lock the session if idle timeout has elapsed. Returns `true` if a transition to locked occurred.
+    pub fn lock_if_expired(&mut self) -> bool {
+        if self.dek.is_some() && self.last_activity.elapsed() > self.idle_timeout {
+            self.lock();
+            return true;
+        }
+        false
+    }
+
+    /// Remaining seconds before idle auto-lock, or 0 if locked.
+    pub fn remaining_idle_secs(&self) -> u64 {
+        if self.dek.is_none() {
+            return 0;
+        }
+        self.idle_timeout
+            .saturating_sub(self.last_activity.elapsed())
+            .as_secs()
+    }
+
     /// Unlock the session with authenticated DEK and decrypted Vault data.
     pub fn unlock(&mut self, vault_id: VaultId, dek: DataEncryptionKey, vault: Vault) {
         self.vault_id = Some(vault_id);

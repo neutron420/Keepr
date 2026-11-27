@@ -251,15 +251,15 @@ function Sidebar({
   )
 }
 
-function SidebarTrigger({
-  className,
-  onClick,
-  ...props
-}: React.ComponentProps<typeof Button>) {
+const SidebarTrigger = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentProps<typeof Button>
+>(function SidebarTrigger({ className, onClick, ...props }, ref) {
   const { toggleSidebar } = useSidebar()
 
   return (
     <Button
+      ref={ref}
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
       variant="ghost"
@@ -275,7 +275,7 @@ function SidebarTrigger({
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   )
-}
+})
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
   const { toggleSidebar } = useSidebar()
@@ -315,19 +315,20 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
   )
 }
 
-function SidebarInput({
-  className,
-  ...props
-}: React.ComponentProps<typeof Input>) {
+const SidebarInput = React.forwardRef<
+  HTMLInputElement,
+  React.ComponentProps<typeof Input>
+>(function SidebarInput({ className, ...props }, ref) {
   return (
     <Input
+      ref={ref}
       data-slot="sidebar-input"
       data-sidebar="input"
       className={cn("h-8 w-full bg-background shadow-none", className)}
       {...props}
     />
   )
-}
+})
 
 function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
@@ -390,13 +391,13 @@ function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function SidebarGroupLabel({
-  className,
-  render,
-  ...props
-}: useRender.ComponentProps<"div"> & React.ComponentProps<"div">) {
+const SidebarGroupLabel = React.forwardRef<
+  HTMLDivElement,
+  useRender.ComponentProps<"div"> & React.ComponentProps<"div">
+>(function SidebarGroupLabel({ className, render, ...props }, ref) {
   return useRender({
     defaultTagName: "div",
+    ref,
     props: mergeProps<"div">(
       {
         className: cn(
@@ -412,15 +413,15 @@ function SidebarGroupLabel({
       sidebar: "group-label",
     },
   })
-}
+})
 
-function SidebarGroupAction({
-  className,
-  render,
-  ...props
-}: useRender.ComponentProps<"button"> & React.ComponentProps<"button">) {
+const SidebarGroupAction = React.forwardRef<
+  HTMLButtonElement,
+  useRender.ComponentProps<"button"> & React.ComponentProps<"button">
+>(function SidebarGroupAction({ className, render, ...props }, ref) {
   return useRender({
     defaultTagName: "button",
+    ref,
     props: mergeProps<"button">(
       {
         className: cn(
@@ -436,7 +437,7 @@ function SidebarGroupAction({
       sidebar: "group-action",
     },
   })
-}
+})
 
 function SidebarGroupContent({
   className,
@@ -496,22 +497,29 @@ const sidebarMenuButtonVariants = cva(
   }
 )
 
-function SidebarMenuButton({
-  render,
-  isActive = false,
-  variant = "default",
-  size = "default",
-  tooltip,
-  className,
-  ...props
-}: useRender.ComponentProps<"button"> &
-  React.ComponentProps<"button"> & {
-    isActive?: boolean
-    tooltip?: string | React.ComponentProps<typeof TooltipContent>
-  } & VariantProps<typeof sidebarMenuButtonVariants>) {
+const SidebarMenuButton = React.forwardRef<
+  HTMLButtonElement,
+  useRender.ComponentProps<"button"> &
+    React.ComponentProps<"button"> & {
+      isActive?: boolean
+      tooltip?: string | React.ComponentProps<typeof TooltipContent>
+    } & VariantProps<typeof sidebarMenuButtonVariants>
+>(function SidebarMenuButton(
+  {
+    render,
+    isActive = false,
+    variant = "default",
+    size = "default",
+    tooltip,
+    className,
+    ...props
+  },
+  ref
+) {
   const { isMobile, state } = useSidebar()
   const comp = useRender({
     defaultTagName: "button",
+    ref,
     props: mergeProps<"button">(
       {
         className: cn(sidebarMenuButtonVariants({ variant, size }), className),
@@ -548,25 +556,27 @@ function SidebarMenuButton({
       />
     </Tooltip>
   )
-}
+})
 
-function SidebarMenuAction({
-  className,
-  render,
-  showOnHover = false,
-  ...props
-}: useRender.ComponentProps<"button"> &
-  React.ComponentProps<"button"> & {
-    showOnHover?: boolean
-  }) {
+const SidebarMenuAction = React.forwardRef<
+  HTMLButtonElement,
+  useRender.ComponentProps<"button"> &
+    React.ComponentProps<"button"> & {
+      showOnHover?: boolean
+    }
+>(function SidebarMenuAction(
+  { className, render, showOnHover = false, ...props },
+  ref
+) {
   return useRender({
     defaultTagName: "button",
+    ref,
     props: mergeProps<"button">(
       {
         className: cn(
           "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
           showOnHover &&
-            "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0",
+            "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 data-popup-open:opacity-100 md:opacity-0",
           className
         ),
       },
@@ -578,7 +588,7 @@ function SidebarMenuAction({
       sidebar: "menu-action",
     },
   })
-}
+})
 
 function SidebarMenuBadge({
   className,
@@ -663,19 +673,20 @@ function SidebarMenuSubItem({
   )
 }
 
-function SidebarMenuSubButton({
-  render,
-  size = "md",
-  isActive = false,
-  className,
-  ...props
-}: useRender.ComponentProps<"a"> &
-  React.ComponentProps<"a"> & {
-    size?: "sm" | "md"
-    isActive?: boolean
-  }) {
+const SidebarMenuSubButton = React.forwardRef<
+  HTMLAnchorElement,
+  useRender.ComponentProps<"a"> &
+    React.ComponentProps<"a"> & {
+      size?: "sm" | "md"
+      isActive?: boolean
+    }
+>(function SidebarMenuSubButton(
+  { render, size = "md", isActive = false, className, ...props },
+  ref
+) {
   return useRender({
     defaultTagName: "a",
+    ref,
     props: mergeProps<"a">(
       {
         className: cn(
@@ -693,7 +704,7 @@ function SidebarMenuSubButton({
       active: isActive,
     },
   })
-}
+})
 
 export {
   Sidebar,

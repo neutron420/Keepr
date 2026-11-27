@@ -9,6 +9,18 @@ export interface VaultStatus {
   updated_at?: number;
   project_count: number;
   auto_lock_seconds: number;
+  windows_hello_enabled?: boolean;
+  windows_hello_available?: boolean;
+  windows_hello_provider?: string;
+  windows_hello_reason?: string;
+}
+
+export interface WindowsHelloStatus {
+  available: boolean;
+  enabled: boolean;
+  enrolled_at?: number;
+  provider_name?: string;
+  unavailable_reason?: string;
 }
 
 export interface SetupResult {

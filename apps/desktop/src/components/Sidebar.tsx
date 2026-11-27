@@ -90,13 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (
-                          confirm(
-                            `Are you sure you want to delete project '${p.name}' and all its secrets?`
-                          )
-                        ) {
-                          onDeleteProject(p.name);
-                        }
+                        onDeleteProject(p.name);
                       }}
                       className="opacity-0 group-hover:opacity-100 hover:text-rose-600 text-slate-400 p-1 rounded transition-all"
                       title="Delete Project"

@@ -1,3 +1,4 @@
+import * as React from "react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
@@ -79,14 +80,10 @@ interface BadgeProps extends useRender.ComponentProps<"span"> {
   radius?: VariantProps<typeof badgeVariants>["radius"]
 }
 
-function Badge({
-  className,
-  variant,
-  size,
-  radius,
-  render,
-  ...props
-}: BadgeProps) {
+const Badge = React.forwardRef<HTMLSpanElement, BadgeProps>(function Badge(
+  { className, variant, size, radius, render, ...props },
+  ref
+) {
   const defaultProps = {
     "data-slot": "badge",
     className: cn(badgeVariants({ variant, size, radius, className })),
@@ -94,9 +91,10 @@ function Badge({
 
   return useRender({
     defaultTagName: "span",
+    ref,
     render,
     props: mergeProps<"span">(defaultProps, props),
   })
-}
+})
 
 export { Badge, badgeVariants, type BadgeProps }

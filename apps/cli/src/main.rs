@@ -205,8 +205,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Projects { password } => {
             let pwd = password.unwrap_or_else(prompt_password);
             let (env, header, payload) = engine.load()?;
-            let (_dek, vault) =
-                Lifecycle::unlock_with_password(&header, &env.vault_id, &pwd, None, &payload)?;
+            let (_dek, vault) = Lifecycle::unlock_with_password(
+                &header,
+                &env.vault_id,
+                env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             println!("Projects in Vault ({}):", vault.projects.len());
             for p in vault.projects.values() {
@@ -221,8 +227,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let pwd = password.unwrap_or_else(prompt_password);
             let (v_env, header, payload) = engine.load()?;
-            let (_dek, vault) =
-                Lifecycle::unlock_with_password(&header, &v_env.vault_id, &pwd, None, &payload)?;
+            let (_dek, vault) = Lifecycle::unlock_with_password(
+                &header,
+                &v_env.vault_id,
+                v_env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             let proj = vault
                 .get_project_by_name(&project)
@@ -253,8 +265,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let pwd = password.unwrap_or_else(prompt_password);
             let (v_env, header, payload) = engine.load()?;
-            let (_dek, vault) =
-                Lifecycle::unlock_with_password(&header, &v_env.vault_id, &pwd, None, &payload)?;
+            let (_dek, vault) = Lifecycle::unlock_with_password(
+                &header,
+                &v_env.vault_id,
+                v_env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             let proj = vault
                 .get_project_by_name(&project)
@@ -281,8 +299,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let pwd = password.unwrap_or_else(prompt_password);
             let (v_env, mut header, payload) = engine.load()?;
-            let (dek, mut vault) =
-                Lifecycle::unlock_with_password(&header, &v_env.vault_id, &pwd, None, &payload)?;
+            let (dek, mut vault) = Lifecycle::unlock_with_password(
+                &header,
+                &v_env.vault_id,
+                v_env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             let now = now_epoch_secs();
             if vault.get_project_by_name(&project).is_none() {
@@ -293,26 +317,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let proj = vault.get_project_by_name_mut(&project).unwrap();
             proj.set_variable(&env, &key, SecretString::from(value), true, None, now)?;
 
-            // Re-encrypt payload and commit
-            let new_payload_plaintext = vault.to_payload_bytes()?;
-            header.payload_len = new_payload_plaintext.len() as u64;
-            header.updated_at = now;
-
-            let p_nonce = vault_crypto::generate_nonce();
-            header.payload_nonce = p_nonce;
-            let p_aad = vault_crypto::payload_aad(
-                &v_env.vault_id,
-                1,
-                header.schema_version,
-                header.generation,
-            );
-            let p_ciphertext = vault_crypto::encrypt_payload_with_nonce(
-                &dek,
-                &p_nonce,
-                &new_payload_plaintext,
-                &p_aad,
-            )?;
-
+            let p_ciphertext =
+                Lifecycle::seal_payload_v2(&mut header, &v_env.vault_id, &dek, &vault, now)?;
             engine.commit_atomic(&v_env.vault_id, &header, &p_ciphertext)?;
             println!(
                 "Successfully set '{}' in project '{}' [{}]",
@@ -328,8 +334,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let pwd = password.unwrap_or_else(prompt_password);
             let (v_env, mut header, payload) = engine.load()?;
-            let (dek, mut vault) =
-                Lifecycle::unlock_with_password(&header, &v_env.vault_id, &pwd, None, &payload)?;
+            let (dek, mut vault) = Lifecycle::unlock_with_password(
+                &header,
+                &v_env.vault_id,
+                v_env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             let now = now_epoch_secs();
             let proj = vault
@@ -341,25 +353,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::process::exit(1);
             }
 
-            let new_payload_plaintext = vault.to_payload_bytes()?;
-            header.payload_len = new_payload_plaintext.len() as u64;
-            header.updated_at = now;
-
-            let p_nonce = vault_crypto::generate_nonce();
-            header.payload_nonce = p_nonce;
-            let p_aad = vault_crypto::payload_aad(
-                &v_env.vault_id,
-                1,
-                header.schema_version,
-                header.generation,
-            );
-            let p_ciphertext = vault_crypto::encrypt_payload_with_nonce(
-                &dek,
-                &p_nonce,
-                &new_payload_plaintext,
-                &p_aad,
-            )?;
-
+            let p_ciphertext =
+                Lifecycle::seal_payload_v2(&mut header, &v_env.vault_id, &dek, &vault, now)?;
             engine.commit_atomic(&v_env.vault_id, &header, &p_ciphertext)?;
             println!(
                 "Successfully removed '{}' from project '{}' [{}]",
@@ -380,8 +375,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let parsed_vars = EnvParser::parse(&content)?;
             let (v_env, mut header, payload) = engine.load()?;
-            let (dek, mut vault) =
-                Lifecycle::unlock_with_password(&header, &v_env.vault_id, &pwd, None, &payload)?;
+            let (dek, mut vault) = Lifecycle::unlock_with_password(
+                &header,
+                &v_env.vault_id,
+                v_env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             let now = now_epoch_secs();
             if vault.get_project_by_name(&project).is_none() {
@@ -395,25 +396,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 proj.set_variable(&env, &k, v, true, None, now)?;
             }
 
-            let new_payload_plaintext = vault.to_payload_bytes()?;
-            header.payload_len = new_payload_plaintext.len() as u64;
-            header.updated_at = now;
-
-            let p_nonce = vault_crypto::generate_nonce();
-            header.payload_nonce = p_nonce;
-            let p_aad = vault_crypto::payload_aad(
-                &v_env.vault_id,
-                1,
-                header.schema_version,
-                header.generation,
-            );
-            let p_ciphertext = vault_crypto::encrypt_payload_with_nonce(
-                &dek,
-                &p_nonce,
-                &new_payload_plaintext,
-                &p_aad,
-            )?;
-
+            let p_ciphertext =
+                Lifecycle::seal_payload_v2(&mut header, &v_env.vault_id, &dek, &vault, now)?;
             engine.commit_atomic(&v_env.vault_id, &header, &p_ciphertext)?;
             println!(
                 "Imported {} variables into project '{}' [{}] from {:?}",
@@ -428,8 +412,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let pwd = password.unwrap_or_else(prompt_password);
             let (v_env, header, payload) = engine.load()?;
-            let (_dek, vault) =
-                Lifecycle::unlock_with_password(&header, &v_env.vault_id, &pwd, None, &payload)?;
+            let (_dek, vault) = Lifecycle::unlock_with_password(
+                &header,
+                &v_env.vault_id,
+                v_env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             let proj = vault
                 .get_project_by_name(&project)
@@ -473,8 +463,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let pwd = password.unwrap_or_else(prompt_password);
             let (v_env, header, payload) = engine.load()?;
-            let (dek, vault) =
-                Lifecycle::unlock_with_password(&header, &v_env.vault_id, &pwd, None, &payload)?;
+            let (dek, vault) = Lifecycle::unlock_with_password(
+                &header,
+                &v_env.vault_id,
+                v_env.format_version,
+                &pwd,
+                None,
+                &payload,
+            )?;
 
             let mut session = vault_session::SessionManager::default();
             session.unlock(v_env.vault_id, dek, vault);
