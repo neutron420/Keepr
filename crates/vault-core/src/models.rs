@@ -99,6 +99,24 @@ impl Project {
     pub fn get_environment_variables(&self, env_name: &str) -> Option<&[EnvironmentVariable]> {
         self.environments.get(env_name).map(|v| v.as_slice())
     }
+
+    pub fn ensure_environment(&mut self, env_name: &str, now: u64) -> VaultResult<bool> {
+        validate_slug(env_name, "Environment name")?;
+        if self.environments.contains_key(env_name) {
+            return Ok(false);
+        }
+        self.environments.insert(env_name.to_string(), Vec::new());
+        self.updated_at = now;
+        Ok(true)
+    }
+
+    pub fn remove_environment(&mut self, env_name: &str, now: u64) -> bool {
+        if self.environments.remove(env_name).is_some() {
+            self.updated_at = now;
+            return true;
+        }
+        false
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -145,6 +163,27 @@ impl Vault {
         self.projects.remove(id)
     }
 
+    pub fn rename_project(
+        &mut self,
+        current_name: &str,
+        new_name: &str,
+        now: u64,
+    ) -> VaultResult<()> {
+        validate_slug(new_name, "Project name")?;
+        if current_name == new_name {
+            return Ok(());
+        }
+        if self.projects.values().any(|p| p.name == new_name) {
+            return Err(VaultError::ProjectAlreadyExists(new_name.to_string()));
+        }
+        let project = self
+            .get_project_by_name_mut(current_name)
+            .ok_or_else(|| VaultError::ProjectNotFound(current_name.to_string()))?;
+        project.name = new_name.to_string();
+        project.updated_at = now;
+        Ok(())
+    }
+
     pub fn to_payload_bytes(&self) -> VaultResult<Vec<u8>> {
         serde_json::to_vec(self).map_err(|e| VaultError::Serialization(e.to_string()))
     }
@@ -154,21 +193,27 @@ impl Vault {
     }
 }
 
-fn validate_name(name: &str) -> VaultResult<()> {
+fn validate_slug(name: &str, label: &str) -> VaultResult<()> {
     if name.is_empty() || name.len() > 64 {
-        return Err(VaultError::Storage(
-            "Project name must be 1-64 characters".into(),
-        ));
+        return Err(VaultError::Storage(format!(
+            "{} must be 1-64 characters",
+            label
+        )));
     }
     if !name
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err(VaultError::Storage(
-            "Project name must contain only alphanumeric characters, '-', or '_'".into(),
-        ));
+        return Err(VaultError::Storage(format!(
+            "{} must contain only alphanumeric characters, '-', or '_'",
+            label
+        )));
     }
     Ok(())
+}
+
+fn validate_name(name: &str) -> VaultResult<()> {
+    validate_slug(name, "Project name")
 }
 
 fn validate_env_key(key: &str) -> VaultResult<()> {
@@ -215,5 +260,19 @@ mod tests {
         let payload = vault.to_payload_bytes().unwrap();
         let restored = Vault::from_payload_bytes(&payload).unwrap();
         assert_eq!(restored.id, vault.id);
+
+        assert!(restored
+            .get_project_by_name("my-service")
+            .unwrap()
+            .get_environment_variables("development")
+            .is_some());
+
+        let mut mutable = restored;
+        assert!(mutable.rename_project("my-service", "renamed-service", 1005).is_ok());
+        assert!(mutable.get_project_by_name("my-service").is_none());
+        let renamed = mutable.get_project_by_name_mut("renamed-service").unwrap();
+        assert!(renamed.ensure_environment("qa", 1006).unwrap());
+        assert!(!renamed.ensure_environment("qa", 1006).unwrap());
+        assert!(renamed.remove_environment("qa", 1007));
     }
 }

@@ -1,0 +1,23 @@
+[package]
+name = "vault-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+vault-common.workspace = true
+vault-crypto.workspace = true
+vault-core.workspace = true
+vault-storage.workspace = true
+vault-session.workspace = true
+vault-platform.workspace = true
+ratatui.workspace = true
+crossterm.workspace = true
+unicode-width.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

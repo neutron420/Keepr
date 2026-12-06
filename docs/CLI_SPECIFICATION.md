@@ -20,6 +20,7 @@ Commands:
   backup    Create an authenticated encrypted backup file
   verify    Verify the cryptographic integrity of a vault file
   run       Spawn a child command with injected environment variables
+  tui       Launch the interactive Keepr terminal user interface (Windows)
 ```
 
 ## 2. Child Process Execution (`vault run`)
@@ -28,3 +29,12 @@ vault run <project> [--env <environment>] -- <command> [args...]
 ```
 - Direct execution without shell wrappers.
 - Injects project secrets into child process environment block.
+
+## 3. Terminal User Interface (`vault tui`)
+```powershell
+vault tui
+vault --vault-file C:\secrets\vault.devvault --key-file C:\secrets\vault.key tui
+```
+- Targets **Windows 10 and Windows 11** interactive consoles (requires TTY on stdin/stdout).
+- Shares the exact `.devvault` container, Argon2id/XChaCha20-Poly1305 engine, and NTFS ACL safeguards without requiring the desktop app window.
+- See [TUI_GUIDE.md](./TUI_GUIDE.md) for screens, shortcuts, and terminal security guarantees.

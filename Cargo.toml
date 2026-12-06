@@ -7,6 +7,7 @@ members = [
     "crates/vault-storage",
     "crates/vault-session",
     "crates/vault-platform",
+    "crates/vault-tui",
     "apps/cli",
     "apps/desktop/src-tauri",
     "tests/integration",
@@ -25,6 +26,11 @@ vault-core = { path = "crates/vault-core" }
 vault-storage = { path = "crates/vault-storage" }
 vault-session = { path = "crates/vault-session" }
 vault-platform = { path = "crates/vault-platform" }
+vault-tui = { path = "crates/vault-tui" }
+
+ratatui = "0.30.2"
+crossterm = "0.29.0"
+unicode-width = "0.2.3"
 
 chacha20poly1305 = "0.10"
 argon2 = "0.5"

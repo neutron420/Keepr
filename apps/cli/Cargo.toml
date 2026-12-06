@@ -16,6 +16,7 @@ vault-core.workspace = true
 vault-storage.workspace = true
 vault-session.workspace = true
 vault-platform.workspace = true
+vault-tui.workspace = true
 clap.workspace = true
 thiserror.workspace = true
 rpassword = "7.3"

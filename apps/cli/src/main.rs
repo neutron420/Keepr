@@ -210,6 +210,9 @@ enum Commands {
         #[arg(last = true, required = true, help = "Command and arguments to execute")]
         command: Vec<String>,
     },
+
+    #[command(about = "Launch the interactive Keepr terminal interface (Windows)")]
+    Tui,
 }
 
 fn resolve_project_and_tail(
@@ -664,6 +667,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let code = ops::spawn_injected_command(&project, &env, vars, &command)?;
             std::process::exit(code);
         }
+
+        Commands::Tui => {
+            vault_tui::run(vault_tui::LaunchConfig {
+                vault_path,
+                key_file,
+            })?;
+        }
     }
 
     Ok(())
@@ -746,6 +756,10 @@ mod tests {
         assert!(Cli::try_parse_from(["vault", "set", "--project", "api", "API_KEY"]).is_ok());
         assert!(Cli::try_parse_from(["vault", "set", "api", "API_KEY"]).is_ok());
         assert!(Cli::try_parse_from(["vault", "set", "api", "API_KEY", "val"]).is_ok());
+        assert!(matches!(
+            Cli::try_parse_from(["vault", "tui"]).unwrap().command,
+            Some(Commands::Tui)
+        ));
     }
 
     #[test]

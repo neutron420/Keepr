@@ -1,172 +1,306 @@
-# Keepr Developer Secrets Vault
+<div align="center">
 
-> A local-first, zero-cloud desktop secrets manager for developers. Designed with an open-source cryptographic core, zero server dependencies, and strict process-isolation execution.
+<img src="./apps/desktop/public/logo.png" alt="Keepr Logo" width="136" />
+
+# Keepr
+
+**Local-First, Zero-Cloud Developer Secrets Vault for Windows**
+
+<p>
+  Store, organize, inspect, and inject environment variables and application secrets from a single authenticated encrypted container — accessible via a <strong>Desktop Application</strong>, native <strong>Terminal UI (TUI)</strong>, and <strong>CLI</strong>.
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Rust-2021_Edition-E5532D?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 2021 Edition" />
+  <img src="https://img.shields.io/badge/Tauri_v2-Desktop-24C8D8?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri v2" />
+  <img src="https://img.shields.io/badge/React_18-TypeScript-3178C6?style=for-the-badge&logo=react&logoColor=white" alt="React 18 and TypeScript" />
+  <img src="https://img.shields.io/badge/Ratatui-Native_TUI-80B8A3?style=for-the-badge&logo=windowsterminal&logoColor=white" alt="Ratatui Terminal UI" />
+  <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 and 11" />
+  <img src="https://img.shields.io/badge/Crypto-XChaCha20_%2B_Argon2id-6B4FBB?style=for-the-badge" alt="XChaCha20-Poly1305 and Argon2id" />
+  <img src="https://img.shields.io/badge/Runtime-100%25_Offline-2EA44F?style=for-the-badge" alt="100% Offline Runtime" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-D97706?style=for-the-badge&logo=apache&logoColor=white" alt="Apache 2.0 License" /></a>
+</p>
+
+<p>
+  <a href="#what-is-keepr">What Is Keepr?</a> •
+  <a href="#who-is-it-for">Who Is It For?</a> •
+  <a href="#three-interfaces-one-vault">Interfaces</a> •
+  <a href="#architecture--cryptography">Architecture & Crypto</a> •
+  <a href="#workspace-layout">Workspace</a> •
+  <a href="#cli--tui-quick-start">Quick Start</a> •
+  <a href="#build-from-source">Build</a> •
+  <a href="#security-guarantees--limitations">Security</a> •
+  <a href="#contact--maintainer">Contact</a> •
+  <a href="#license">License</a>
+</p>
+
+</div>
 
 ---
 
-## 1. Overview & Problem Statement
+## What Is Keepr?
 
-Developers constantly juggle sensitive credentials:
-- Third-party API keys (OpenAI, Stripe, AWS, GitHub tokens)
-- Database connection strings (`postgresql://...`)
-- Cryptographic private keys and signing secrets
-- Local development `.env` configurations
+**Keepr** is an open-source, offline-first developer secrets manager designed specifically around security and ergonomics on Windows 10 and Windows 11. Instead of leaving plaintext `.env` files scattered across repositories or uploading credentials to remote cloud SaaS vaults, Keepr seals all of your projects, environments, API keys, database URLs, and configuration variables inside a single cryptographically authenticated container (`.devvault`) on your own NTFS filesystem.
 
-Current workflows expose developers to severe security risks:
-1. **Plaintext `.env` sprawl**: Leaked secrets in Git commits, shell histories, and unencrypted filesystems.
-2. **Cloud secrets managers**: Require online accounts, proprietary SaaS backends, continuous network connectivity, and risk central database breaches.
-3. **OS-level keychains without developer workflow support**: Lack scoped project injection, `.env` import/export, and team-compatible recovery models.
-
-**Keepr** solves this by providing a local-first, standalone desktop application and companion CLI. All vault data is sealed in a single encrypted binary container on your local machine using industry-standard authenticated cryptography.
+Every runtime surface—Desktop GUI (`keepr.exe`), Terminal UI (`vault tui`), interactive shell (`vault`), and scripted CLI (`vault <command>`)—shares the exact same Rust core cryptography, container format, file locking, and OS hardening guarantees. Once built and installed, **Keepr requires zero internet access at runtime**.
 
 ---
 
-## 2. Core Philosophy & Guarantees
+## Who Is It For?
 
-- **No Cloud, No Accounts, No Database**: Keepr does not use Firebase, Supabase, PostgreSQL, MongoDB, Redis, or SQLite. No remote server stores or syncs your data.
-- **Single Encrypted Vault Container**: All projects, environment variables, and metadata reside inside an authenticated, encrypted binary file protected by XChaCha20-Poly1305 and Argon2id.
-- **Strict Key Separation**: Data Encryption Keys (DEKs) are never stored in plaintext and never derived directly from passwords without domain separation and wrapping.
-- **No Secret Leakage via Process Execution**: The `vault run <project> -- <cmd>` CLI injects secrets directly into the target child process environment memory without creating plaintext `.env` files on disk or passing secrets via command-line arguments.
-- **Open Cryptographic Foundations**: No custom or proprietary crypto. Keepr uses independently reviewed, standardized primitives (Argon2id, XChaCha20-Poly1305, HKDF-SHA256, OS CSPRNG).
+Developers and small teams constantly handle high-risk credentials during local development:
+
+- **Third-Party API Credentials** — OpenAI, Stripe, GitHub, and webhook signing secrets
+- **Connection Strings & DSNs** — Local, staging, and production PostgreSQL / Redis / queue URLs
+- **Signing Keys & Local Tokens** — JWT secrets, OAuth client secrets, and service credentials
+- **Multi-Environment `.env` Files** — Keeping `development`, `staging`, `production`, or custom environments clean without plaintext files sitting on disk
+
+Traditional workflows introduce well-known failure modes:
+1. **Plaintext `.env` Sprawl** — Accidental Git commits, unencrypted backup syncs, or leftover shell exports leaking secrets.
+2. **Cloud SaaS Lock-In** — Requiring accounts, network availability, subscription tiers, and trusting remote multi-tenant databases.
+3. **Basic OS Keychains** — Lack project/environment grouping, conflict-aware `.env` import/export, recovery workflows, and process-level env injection.
+
+Keepr keeps everything **local, auditable, fast, and recoverable offline**.
 
 ---
 
-## 3. Architecture at a Glance
+## Three Interfaces, One Vault
+
+All three interfaces read and write the exact same vault container (`%APPDATA%\Keepr\vault.devvault` by default, or any path via `--vault-file` / `$KEEPR_PATH`), protected by single-writer filesystem locks (`StorageEngine::lock_writer`) so external writes never silently clobber concurrent edits.
+
+| Interface | Command / Binary | Built With | Best Used For |
+| :--- | :--- | :--- | :--- |
+| **Desktop App** | `keepr.exe` | Tauri v2, React 18, TypeScript, Tailwind CSS | Visual workspace management, quick overview, project editing, and desktop workflow |
+| **Terminal UI (TUI)** | `vault tui` | Native Rust (`ratatui` 0.30, `crossterm` 0.29) | Keyboard-first terminal workflow inside Windows Terminal with command palette (`Ctrl+K`), fixed masks, timed reveals, `.env` preview import, and command runner |
+| **CLI & Interactive Shell** | `vault` / `vault <cmd>` | Native Rust (`clap` 4.5, `zeroize`) | One-shot scripts, automation, `.env` import/export, backup/verify, and direct child process secret injection (`vault run`) |
+
+---
+
+## Key Capabilities
+
+- **Zero-Cloud & Offline by Design**: No telemetry, no analytics, no remote database, no background network calls during operation.
+- **Authenticated Encryption Container (`DEVV v2`)**: Single encrypted binary file authenticating both metadata headers (via CBOR digest bound into AEAD AAD) and vault payloads.
+- **Optional Second Factor (Key-File)**: Combine a Master Password (`>= 12` chars) with an independent key-file so neither factor alone can derive the wrapping key.
+- **Deterministic Offline Recovery (`DV1-...`)**: 256-bit CSPRNG recovery secret encoded in Crockford Base32 with CRC-16 checksum verification and one-click/command rotation.
+- **Safe Credential Rotation**: `change_master_password` re-wraps the Data Encryption Key (DEK) securely without touching secret history.
+- **Project, Environment & Variable Organization**: First-class `development`, `staging`, and `production` environments plus custom environments, categories/tags, project rename, and metadata-only search in the TUI.
+- **Hardened `.env` Engine (`EnvParser`)**: AST-based `.env` parser and serializer supporting single/double quotes, comments, multiline values, and zero shell command evaluation.
+- **Direct Process Env Injection (`vault run` / TUI Runner)**: Spawns child processes cleanly without shell string interpolation, strips Keepr credentials (`KEEPR_PASSWORD`, `DEVVAULT_PASSWORD`, `KEEPR_KEY_FILE`), injects secrets strictly in RAM, and never leaves `.env` files behind.
+- **Crash-Safe Atomic Commits & Backups**: Dual-stage atomic temporary writes (`commit_atomic`), verified backup creation/inspection/restore, and stale temp file cleanup.
+- **Windows Platform Security**: Windows NTFS owner-only DACLs (`Current User + SYSTEM`) via `create_private_file`, `VirtualLock`-pinned `SessionKey` buffers, zeroize-on-drop memory cleanup, and automatic lock hooks on Windows desktop lock/logoff/sleep (`WM_WTSSESSION_CHANGE` & `PBT_APMSUSPEND`).
+
+---
+
+## Architecture & Cryptography
+
+### System Layering
 
 ```text
-+--------------------------------------------------------------+
-|                        User Interface                        |
-|   React + TypeScript Desktop UI  |   Keepr CLI (vault.exe)   |
-+------------------------------+-------------------------------+
-                               |
-                               v
-+--------------------------------------------------------------+
-|                     Tauri v2 IPC / Named Pipe                |
-|      Strict Command Allow-List, Request Nonce & Digest       |
-+------------------------------+-------------------------------+
-                               |
-                               v
-+--------------------------------------------------------------+
-|                    Keepr Rust Core Engine                    |
-|  +--------------------+  +--------------------------------+  |
-|  |   vault-session    |  |          vault-crypto          |  |
-|  |  Session Lifecycle |  | Argon2id / XChaCha20-Poly1305  |  |
-|  |  DEK In-Memory     |  | HKDF / CSPRNG / Zeroize        |  |
-|  +--------------------+  +--------------------------------+  |
-|  +--------------------+  +--------------------------------+  |
-|  |   vault-storage    |  |           vault-core           |  |
-|  |  Atomic Commits    |  | Data Models / Projects / Keys  |  |
-|  |  Crash Recovery    |  | .env Parser / Serializer       |  |
-|  +--------------------+  +--------------------------------+  |
-+--------------------------------------------------------------+
-                               |
-                               v
-+--------------------------------------------------------------+
-|                     Local Filesystem                         |
-|        Single Encrypted Container (.devvault)                |
-|        Strict Windows NTFS ACLs (Restricted to Current User) |
-+--------------------------------------------------------------+
++----------------------------------------------------------------------------------+
+|                                  Presentation                                    |
+|     Desktop UI (Tauri + React)  |   Native TUI (vault tui)   |   CLI (vault.exe) |
++---------------------------------+----------------------------+-------------------+
+                                  |                            |
+                                  v                            v
++----------------------------------------------------------------------------------+
+|                           Keepr Rust Application Core                            |
+|  +-----------------------+  +-----------------------+  +-----------------------+ |
+|  |     vault-session     |  |      vault-core       |  |     vault-crypto      | |
+|  |  Idle Timeout / State |  | DEVV Format v1 & v2   |  | Argon2id + HKDF-SHA256| |
+|  |  VirtualLock Session  |  | Lifecycle / Models    |  | XChaCha20-Poly1305    | |
+|  |  RAM Process Env Map  |  | Safe .env AST Parser  |  | Crockford Recovery    | |
+|  +-----------------------+  +-----------------------+  +-----------------------+ |
+|  +----------------------------------+  +---------------------------------------+ |
+|  |          vault-storage           |  |            vault-platform             | |
+|  | Lock Writer / Atomic Commits     |  | Windows NTFS DACLs (User + SYSTEM)    | |
+|  | Verified Backups & Restore       |  | VirtualLock / Session Lock Monitor    | |
+|  +----------------------------------+  +---------------------------------------+ |
++----------------------------------------------------------------------------------+
+                                           |
+                                           v
++----------------------------------------------------------------------------------+
+|                         Local Encrypted Vault Container                          |
+|                   %APPDATA%\Keepr\vault.devvault  (NTFS ACL)                     |
++----------------------------------------------------------------------------------+
+```
+
+### Cryptographic Specification Summary
+
+| Layer | Algorithm / Mechanism | Implementation Details |
+| :--- | :--- | :--- |
+| **Password KDF** | **Argon2id** | Default `64 MiB` memory (`65536 KiB`), `3` iterations, `4` parallelism, `32-byte` CSPRNG salt (enforced validation bounds: `32 MiB–1024 MiB`, `t=1..20`, `p=1..16`) |
+| **Domain Separation** | **HKDF-SHA256** | Derives subkeys strictly separated by purpose; mixes optional key-file bytes cleanly when configured |
+| **AEAD Encryption** | **XChaCha20-Poly1305** | `24-byte` CSPRNG nonces for DEK wrapping slots and vault payloads; binds `vault_id`, format/schema version, generation, and v2 CBOR header SHA-256 into AAD |
+| **Memory Protection** | **Zeroize + `VirtualLock`** | `SessionKey` locks the active DEK page in physical Windows RAM (`VirtualLock`), zeroizes buffers on drop/lock/expiry, and redacts `Debug`/`Display` |
+| **Recovery Key Slot** | **Crockford Base32 + CRC-16** | `256-bit` recovery key formatted as `DV1-...` with error-tolerant character normalization and checksum verification |
+
+---
+
+## Workspace Layout
+
+```text
+keepr/
+├── apps/
+│   ├── cli/                     # `vault` binary (subcommands, interactive shell, `vault tui` launcher)
+│   └── desktop/                 # Tauri v2 desktop app (React + TypeScript + src-tauri backend)
+├── crates/
+│   ├── vault-common/            # Shared IDs, VaultError / VaultResult, redacted SecretString
+│   ├── vault-crypto/            # Argon2id, HKDF-SHA256, XChaCha20-Poly1305, recovery keys, zeroize helpers
+│   ├── vault-core/              # DEVV binary v1/v2 container format, Lifecycle, Vault/Project models, EnvParser
+│   ├── vault-storage/           # File writer locking, atomic commits, stale cleanup, backup/restore
+│   ├── vault-session/           # SessionManager, idle auto-lock timeout, locked SessionKey wrapper
+│   ├── vault-platform/          # Windows NTFS DACLs, VirtualLock memory pinning, OS lock/sleep monitor, Hello slot
+│   └── vault-tui/               # Native Rust TUI (Ratatui + Crossterm) exclusively targeting Windows 10/11
+├── docs/                        # Architecture, crypto spec, threat model, ADRs, CLI & TUI guides
+├── tests/integration/           # End-to-end cryptographic, property, and storage fault-injection tests
+├── .github/workflows/           # CI (tests, clippy, frontend build) & Windows release CD workflows
+├── Cargo.toml                   # Workspace manifest (v0.1.0, edition 2021, Apache-2.0)
+└── LICENSE                      # Apache License, Version 2.0
 ```
 
 ---
 
-## 4. Key Features
+## CLI & TUI Quick Start
 
-1. **First-Time Master Setup**: Master password + independent 32-byte key-file authentication.
-2. **Deterministic High-Entropy Recovery**: 256-bit recovery code with checksum transcription validation.
-3. **Safe Master Password Changes**: Rewraps the Data Encryption Key (DEK) without re-encrypting the underlying vault payload.
-4. **Project & Secret Management**: Organize environment variables by projects, environments (`development`, `staging`, `production`), and tags.
-5. **Robust `.env` Engine**: RFC-compliant parser supporting multiline strings, escaped quotes, comments, and empty values without shell evaluation.
-6. **Child Process Secret Injection**: Direct process spawning with injected environment variables.
-7. **Crash-Safe Atomic Storage**: Dual-stage atomic commits preventing data loss on sudden power-off or OS crash.
-8. **Automated Memory Hardening**: Zeroization on drop, memory locking, and no debug formatting of secret buffers.
+Install the `vault` binary locally after building:
 
----
+```powershell
+cargo install --path apps/cli
+```
 
-## 5. CLI Usage Examples
+### Interactive Modes
 
-```bash
-# Display vault status
+```powershell
+# Launch the full-screen interactive Terminal User Interface (Windows 10/11)
+vault tui
+
+# Launch the command-prompt interactive shell
+vault
+
+# Point TUI or CLI at a custom vault or key-file
+vault --vault-file C:\secrets\work.devvault --key-file C:\secrets\master.key tui
+```
+
+### Essential CLI Commands
+
+```powershell
+# Initialize a new encrypted vault interactively
+vault setup
+
+# Check container format, generation, and KDF metadata
 vault status
 
-# Unlock vault session (desktop or session-assisted)
-vault unlock
-
-# List configured projects
+# List projects and inspect variable keys in development/staging/production
 vault projects
+vault list my-web-app --env development
 
-# List variables in a project
-vault list my-web-app
+# Store a secret (omitting value prompts cleanly without echo)
+vault set my-web-app DATABASE_URL
 
-# Import existing .env file into a project
-vault import my-web-app .env.local
+# Import an existing .env file safely
+vault import my-web-app .env.local --env development
 
-# Run a developer command with injected secrets (NO plaintext .env written)
+# Spawn a child command with secrets injected solely in memory (no .env file written)
 vault run my-web-app -- npm.cmd run dev
 
-# Export variables to stdout or file
-vault export my-web-app --format env
+# Export variables privately to disk (enforces owner-only NTFS ACL)
+vault export my-web-app --out .env.export
 
-# Trigger an authenticated local backup
-vault backup C:\Users\User\Backups\vault-backup.bak
-
-# Lock the vault immediately
-vault lock
+# Create an authenticated backup copy & verify vault integrity
+vault backup C:\Backups\vault-backup.devvault
+vault verify
 ```
 
----
-
-## 6. Supported Platforms
-
-| Platform | Tier | Status | Notes |
-| :--- | :---: | :---: | :--- |
-| **Windows 10 / 11** | Tier 1 | Supported | Primary target. Named pipes IPC, NTFS ACLs, DPAPI integration hooks. |
-| **Linux (x86_64 / arm64)** | Tier 2 | Planned | Future release. Unix domain sockets, permissions `0600`. |
-| **macOS (Apple Silicon / Intel)** | Tier 2 | Planned | Future release. Keychain integration, POSIX permissions. |
+For complete TUI keyboard shortcuts, screen workflows, and terminal security notes, see [`docs/TUI_GUIDE.md`](./docs/TUI_GUIDE.md).
 
 ---
 
-## 7. Build Instructions
+## Supported Platforms
 
-### Prerequisites
-- **Rust Stable** (1.78+ recommended, 2021 edition)
-- **Cargo** package manager
-- **C++ Build Tools** (MSVC on Windows)
+| Platform | Target Status | Notes |
+| :--- | :---: | :--- |
+| **Windows 10 (1903+) & Windows 11 (`x86_64`)** | **Supported (Primary)** | NTFS owner-only ACLs, `VirtualLock` memory protection, `WM_WTSSESSION_CHANGE` auto-lock, Desktop (`keepr.exe`), TUI (`vault tui`), and CLI (`vault.exe`). |
+| **Linux / macOS** | Not Targeted Yet | Desktop/CLI/TUI are built and verified for Windows; TUI enforces Windows target compilation. |
 
-### Build the Rust Backend & CLI
-```bash
-# Clone the repository
-git clone https://github.com/keepr/keepr.git
-cd keepr
+---
 
-# Run test suite across all crates
+## Build from Source
+
+### Prerequisites (Windows)
+
+- **Rust Stable Toolchain** (`cargo` + `rustc`, 2021 edition)
+- **Visual Studio C++ Build Tools** (MSVC linker & Windows SDK)
+- **Node.js 20 LTS** *(only required when building the React frontend in `apps/desktop`)*
+
+### Build & Test Commands
+
+```powershell
+# Clone repository
+git clone https://github.com/neutron420/Keepr.git
+cd Keepr
+
+# Run tests across all workspace crates (crypto, storage, session, core, TUI, CLI, desktop backend)
 cargo test --workspace
 
-# Build optimized release binaries
+# Run targeted TUI security & rendering integration tests
+cargo test -p vault-tui
+
+# Lint workspace crates
+cargo clippy --workspace --all-targets
+
+# Build optimized release CLI & TUI binary (target/release/vault.exe)
+cargo build --release -p vault-cli
+
+# (Optional) Build Desktop frontend + full release workspace
+cd apps/desktop
+npm ci
+npm run build
+cd ..\..
 cargo build --workspace --release
 ```
 
-Binaries will be placed in `target/release/`:
-- `vault.exe`: Command-line interface
-- `keepr.exe`: Desktop application (Tauri backend)
+Automated checks run via GitHub Actions in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) on every push/PR to `main`, and tagged releases (`v*`) package Windows artifacts via [`.github/workflows/cd.yml`](./.github/workflows/cd.yml).
 
 ---
 
-## 8. Security Summary & Limitations
+## Security Guarantees & Limitations
 
-- **Not an Anti-Malware Boundary**: If an adversary runs arbitrary code as your user, they can inspect process memory or inject DLLs.
-- **Webview Plaintext Boundaries**: When secrets are revealed in the UI, they enter React webview memory. The frontend clears secrets immediately on hide or lock.
-- **Rollback Limitations**: As an offline local tool, Keepr cannot stop a user from restoring an older valid vault file from an external disk. Generation counters provide rollback detection, not hardware-enforced rollback prevention.
-
-For comprehensive security analysis, see:
-- [ARCHITECTURE.md](file:///c:/Users/R.K%20Singh/Desktop/vault/docs/ARCHITECTURE.md)
-- [SECURITY.md](file:///c:/Users/R.K%20Singh/Desktop/vault/docs/SECURITY.md)
-- [CRYPTOGRAPHY.md](file:///c:/Users/R.K%20Singh/Desktop/vault/docs/CRYPTOGRAPHY.md)
-- [THREAT_MODEL.md](file:///c:/Users/R.K%20Singh/Desktop/vault/docs/THREAT_MODEL.md)
-- [VAULT_FORMAT.md](file:///c:/Users/R.K%20Singh/Desktop/vault/docs/VAULT_FORMAT.md)
+- **Same-User Malware Boundary**: As with any local user-space password manager, malware running with code execution under the same unlocked Windows user account can attach a debugger or read process memory.
+- **Reveal & Webview Exposure**: Revealing a secret temporarily loads that value into display buffers (desktop webview DOM or TUI screen buffer); Keepr clears UI reveal buffers automatically on hide, timeout, navigation, or lock, while host OS screen capture and Windows Terminal GPU/scrollback state remain outside user-mode control.
+- **Unpackaged Windows Hello Constraint**: Windows Hello hardware key binding via `KeyCredentialManager` requires MSIX/Sparse Package Identity; unpackaged CLI binaries (`vault.exe`) authenticate via Master Password, Key-File, and Recovery Code.
+- **Offline Rollback**: Container generation numbers allow tampering/stale detection, though offline local files cannot prevent manual disk-level file replacement by a user with filesystem write access.
 
 ---
 
-## 9. License
+## Documentation Index
 
-Keepr is licensed under the Apache 2.0 License or MIT License at your option. See [LICENSE](file:///c:/Users/R.K%20Singh/Desktop/vault/LICENSE) for details.
+| Document | Topic |
+| :--- | :--- |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | System layers, crate boundaries, and trust guarantees |
+| [`docs/CRYPTOGRAPHY.md`](./docs/CRYPTOGRAPHY.md) | Argon2id, HKDF-SHA256, XChaCha20-Poly1305, and recovery key specs |
+| [`docs/VAULT_FORMAT.md`](./docs/VAULT_FORMAT.md) | `DEVV` binary container v1/v2 layout and AAD construction |
+| [`docs/THREAT_MODEL.md`](./docs/THREAT_MODEL.md) | STRIDE threat matrix and security mitigations |
+| [`docs/TUI_GUIDE.md`](./docs/TUI_GUIDE.md) | `vault tui` screens, keyboard shortcuts, and terminal safeguards |
+| [`docs/CLI_SPECIFICATION.md`](./docs/CLI_SPECIFICATION.md) | Complete CLI subcommand taxonomy and usage |
+| [`docs/WINDOWS_SECURITY.md`](./docs/WINDOWS_SECURITY.md) | Windows NTFS DACLs, memory pinning, and session lock integration |
+| [`docs/RECOVERY_AND_BACKUP.md`](./docs/RECOVERY_AND_BACKUP.md) | Backup workflow and recovery operations |
+| [`docs/KNOWN_LIMITATIONS.md`](./docs/KNOWN_LIMITATIONS.md) | Security boundaries and Windows Hello package constraints |
+| [`docs/SECURITY.md`](./docs/SECURITY.md) | Security scope and reporting expectations |
+
+---
+
+## Contact & Maintainer
+
+Questions, bug reports, security feedback, or general inquiries:
+
+- **Email**: [fnaticritesh2004@gmail.com](mailto:fnaticritesh2004@gmail.com)
+- **Repository**: [github.com/neutron420/Keepr](https://github.com/neutron420/Keepr)
+
+Please report potential security vulnerabilities privately via email before public disclosure.
+
+---
+
+## License
+
+Keepr is licensed under the **Apache License, Version 2.0**.  
+See [`LICENSE`](./LICENSE) for the full license text.

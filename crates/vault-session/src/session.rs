@@ -59,6 +59,18 @@ impl SessionManager {
             .as_secs()
     }
 
+    pub fn idle_timeout(&self) -> Duration {
+        self.idle_timeout
+    }
+
+    pub fn set_idle_timeout(&mut self, timeout: Duration) {
+        self.idle_timeout = timeout;
+    }
+
+    pub fn vault_id(&self) -> Option<VaultId> {
+        self.vault_id
+    }
+
     pub fn unlock(&mut self, vault_id: VaultId, dek: DataEncryptionKey, vault: Vault) -> VaultResult<()> {
         self.lock();
         self.dek = Some(SessionKey::new(dek)?);
@@ -176,6 +188,11 @@ mod tests {
         let vault2 = Vault::new(vid);
         session.unlock(vid, dek2, vault2).unwrap();
         assert!(session.is_unlocked());
+        assert_eq!(session.vault_id(), Some(vid));
+        assert_eq!(session.idle_timeout(), Duration::from_millis(50));
+        session.set_idle_timeout(Duration::from_millis(200));
+        assert_eq!(session.idle_timeout(), Duration::from_millis(200));
+        session.set_idle_timeout(Duration::from_millis(50));
 
         std::thread::sleep(Duration::from_millis(60));
         assert!(!session.is_unlocked());
