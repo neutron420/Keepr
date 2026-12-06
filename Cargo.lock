@@ -4439,6 +4439,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "rpassword",
+ "tempfile",
  "thiserror 1.0.69",
  "vault-common",
  "vault-core",
@@ -4446,6 +4447,7 @@ dependencies = [
  "vault-platform",
  "vault-session",
  "vault-storage",
+ "zeroize",
 ]
 
 [[package]]
