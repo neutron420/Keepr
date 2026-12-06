@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./apps/desktop/public/logo.png" alt="Keepr Logo" width="136" />
+<img src="./docs/assets/keepr-logo-3d.png" alt="Keepr 3D Logo" width="148" />
 
 # Keepr
 
@@ -11,14 +11,15 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Rust-2021_Edition-E5532D?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 2021 Edition" />
-  <img src="https://img.shields.io/badge/Tauri_v2-Desktop-24C8D8?style=for-the-badge&logo=tauri&logoColor=white" alt="Tauri v2" />
-  <img src="https://img.shields.io/badge/React_18-TypeScript-3178C6?style=for-the-badge&logo=react&logoColor=white" alt="React 18 and TypeScript" />
-  <img src="https://img.shields.io/badge/Ratatui-Native_TUI-80B8A3?style=for-the-badge&logo=windowsterminal&logoColor=white" alt="Ratatui Terminal UI" />
-  <img src="https://img.shields.io/badge/Windows-10_%2F_11_x64-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 and 11" />
-  <img src="https://img.shields.io/badge/Crypto-XChaCha20_%2B_Argon2id-6B4FBB?style=for-the-badge" alt="XChaCha20-Poly1305 and Argon2id" />
-  <img src="https://img.shields.io/badge/Runtime-100%25_Offline-2EA44F?style=for-the-badge" alt="100% Offline Runtime" />
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-D97706?style=for-the-badge&logo=apache&logoColor=white" alt="Apache 2.0 License" /></a>
+  <img src="./docs/assets/badges/rust.svg" alt="Rust 2021 Edition" />&nbsp;
+  <img src="./docs/assets/badges/tauri.svg" alt="Tauri v2 Desktop" />&nbsp;
+  <img src="./docs/assets/badges/react-ts.svg" alt="React 18 and TypeScript" />&nbsp;
+  <img src="./docs/assets/badges/ratatui.svg" alt="Ratatui Native TUI" />
+  <br />
+  <img src="./docs/assets/badges/windows.svg" alt="Windows 10 and 11 x64" />&nbsp;
+  <img src="./docs/assets/badges/crypto.svg" alt="XChaCha20 and Argon2id" />&nbsp;
+  <img src="./docs/assets/badges/offline.svg" alt="100% Offline" />&nbsp;
+  <a href="./LICENSE"><img src="./docs/assets/badges/license.svg" alt="Apache 2.0 License" /></a>
 </p>
 
 <p>

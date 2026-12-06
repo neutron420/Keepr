@@ -1,25 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="158" height="34" viewBox="0 0 158 34" role="img" aria-label="Windows 10 and 11 x64">
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="38" viewBox="0 0 196 38" role="img" aria-label="WINDOWS 10 / 11 · X64">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#38BDF8"/>
       <stop offset="55%" stop-color="#0284C7"/>
       <stop offset="100%" stop-color="#075985"/>
     </linearGradient>
-    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.38"/>
       <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
     </linearGradient>
-    <filter id="shadow" x="-5%" y="-10%" width="110%" height="130%">
-      <feDropShadow dx="0" dy="2" stdDeviation="1.2" flood-color="#000000" flood-opacity="0.45"/>
+    <filter id="drop" x="-6%" y="-10%" width="112%" height="135%">
+      <feDropShadow dx="0" dy="2" stdDeviation="1.2" flood-color="#000000" flood-opacity="0.42"/>
     </filter>
   </defs>
-  <rect x="1" y="1" width="156" height="30" rx="8" fill="url(#bg)" stroke="#BAE6FD" stroke-opacity="0.45" stroke-width="1" filter="url(#shadow)"/>
-  <rect x="2" y="2" width="154" height="14" rx="7" fill="url(#gloss)"/>
-  <g transform="translate(12, 9)" fill="#FFFFFF">
-    <rect x="1" y="1" width="6" height="6" rx="0.8"/>
-    <rect x="8.5" y="1" width="6" height="6" rx="0.8"/>
-    <rect x="1" y="8.5" width="6" height="6" rx="0.8"/>
-    <rect x="8.5" y="8.5" width="6" height="6" rx="0.8"/>
-  </g>
-  <text x="90" y="21" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="12.5" font-weight="700" letter-spacing="0.4">WINDOWS 10 / 11 · X64</text>
+  <rect x="1" y="4" width="194" height="30" rx="8" fill="#0C4A6E" filter="url(#drop)"/>
+  <rect x="1" y="1" width="194" height="30" rx="8" fill="url(#face)" stroke="#BAE6FD" stroke-opacity="0.55" stroke-width="1"/>
+  <rect x="2" y="2" width="192" height="13" rx="7" fill="url(#sheen)"/>
+  <g transform="translate(12, 8)" fill="#FFFFFF"><rect x="1" y="1.5" width="6" height="6" rx="0.8"/><rect x="8.5" y="1.5" width="6" height="6" rx="0.8"/><rect x="1" y="9" width="6" height="6" rx="0.8"/><rect x="8.5" y="9" width="6" height="6" rx="0.8"/></g>
+  <text x="35" y="20" text-anchor="start" fill="#FFFFFF" font-family="Segoe UI, Inter, system-ui, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.5">WINDOWS 10 / 11 · X64</text>
 </svg>
