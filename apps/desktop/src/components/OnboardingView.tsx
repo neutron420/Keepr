@@ -113,6 +113,14 @@ function HeroContent({
 
   return (
     <div className="pointer-events-none mx-auto flex max-w-[1080px] flex-col items-center text-center antialiased">
+      <motion.div
+        {...fadeUp(0.05)}
+        className="mb-6 inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.06)]"
+      >
+        <img src="/logo.png" alt="Keepr Logo" className="size-6 rounded-md object-cover" />
+        <span className={cn("text-sm font-semibold tracking-tight", t.heading)}>Keepr</span>
+      </motion.div>
+
       <h1
         className={cn(
           "max-w-[24ch] text-[clamp(32px,4.6vw,58px)] leading-[1.32] font-medium tracking-[-0.03em] text-balance",
