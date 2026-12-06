@@ -30,10 +30,6 @@ interface KeeprButtonGroupProps {
   className?: string;
 }
 
-/**
- * Shared ButtonGroup + Tooltip control bar matching Keepr's ReUI outline button style.
- * Supports mutually exclusive toggle groups (`pressed`) as well as one-shot action bars.
- */
 export function KeeprButtonGroup({
   items,
   ariaLabel,

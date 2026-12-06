@@ -1,6 +1,5 @@
 "use client"
 
-// Opted out of React Compiler with the rest of the grid (see data-grid.tsx).
 "use no memo"
 
 import type { ReactElement } from "react"
@@ -44,8 +43,6 @@ function DataGridColumnVisibility<TData extends object>({
               return (
                 <DropdownMenuCheckboxItem
                   key={column.id}
-                  // Title-casing is for a raw column id only; an authored
-                  // label keeps its own casing.
                   className={
                     getColumnHeaderLabel(column) === column.id
                       ? "capitalize"

@@ -1,76 +1,24 @@
-//! Keepr CLI — Local-First Developer Secrets Vault
-//!
-//! Zero-cloud, cryptographically sealed vault accessible only to the current OS user.
-//! Shares the same vault file and crypto format as the Keepr Desktop app.
+mod interactive;
+mod ops;
+mod style;
 
-use clap::{Args, Parser, Subcommand};
-use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{SystemTime, UNIX_EPOCH};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use std::io::IsTerminal;
+use std::path::PathBuf;
 use vault_common::{SecretString, VaultError, VaultResult};
-use vault_core::env_parser::EnvParser;
-use vault_core::format::{EnvelopeHeader, VaultHeader};
-use vault_core::lifecycle::Lifecycle;
-use vault_core::models::{Project, Vault};
-use vault_crypto::DataEncryptionKey;
+use vault_core::models::Project;
+use vault_session::SessionManager;
 use vault_storage::StorageEngine;
 use zeroize::Zeroizing;
 
-// ─── Constants ───────────────────────────────────────────────────────────────
-
-const MIN_PASSWORD_LEN: usize = 12;
-const BRAND: &str = "Keepr";
-
-// ─── ANSI helpers (Windows 10+ Virtual Terminal) ─────────────────────────────
-
-mod style {
-    pub const RESET: &str = "\x1b[0m";
-    pub const BOLD: &str = "\x1b[1m";
-    pub const DIM: &str = "\x1b[2m";
-    pub const GREEN: &str = "\x1b[32m";
-    pub const YELLOW: &str = "\x1b[33m";
-    pub const RED: &str = "\x1b[31m";
-    pub const CYAN: &str = "\x1b[36m";
-    pub const MAGENTA: &str = "\x1b[35m";
-
-    /// Enable ANSI virtual-terminal processing on Windows 10+ stdout and stderr.
-    #[cfg(windows)]
-    pub fn enable_ansi() {
-        use std::os::windows::io::AsRawHandle;
-        const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
-
-        unsafe {
-            extern "system" {
-                fn GetConsoleMode(h: *mut std::ffi::c_void, m: *mut u32) -> i32;
-                fn SetConsoleMode(h: *mut std::ffi::c_void, m: u32) -> i32;
-            }
-            for handle in [
-                std::io::stdout().as_raw_handle(),
-                std::io::stderr().as_raw_handle(),
-            ] {
-                let mut mode: u32 = 0;
-                if GetConsoleMode(handle, &mut mode) != 0 {
-                    let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
-                }
-            }
-        }
-    }
-
-    #[cfg(not(windows))]
-    pub fn enable_ansi() {}
-}
-
-// ─── CLI definition ─────────────────────────────────────────────────────────
+pub const MIN_PASSWORD_LEN: usize = 12;
+pub const BRAND: &str = "Keepr";
 
 #[derive(Args, Debug, Clone)]
 struct ProjectArg {
-    /// Project name
-    #[arg(value_name = "PROJECT", required_unless_present = "project_flag")]
+    #[arg(value_name = "PROJECT", required_unless_present = "project_flag", help = "Project name")]
     project_pos: Option<String>,
-    /// Project name (explicit flag alternative to positional <PROJECT>)
-    #[arg(long = "project", value_name = "NAME", conflicts_with = "project_pos")]
+    #[arg(long = "project", value_name = "NAME", conflicts_with = "project_pos", help = "Project name (explicit flag alternative to positional <PROJECT>)")]
     project_flag: Option<String>,
 }
 
@@ -89,215 +37,203 @@ impl ProjectArg {
 #[command(about = "Keepr — Local-First Developer Secrets Vault")]
 #[command(
     long_about = "Keepr is a zero-cloud, cryptographically sealed vault for developer secrets.\n\
-    All data stays on your machine, encrypted with XChaCha20-Poly1305 + Argon2id.\n\
-    File access is locked to the current OS user via Windows DACLs."
+    Run `vault` with no arguments to open the interactive Keepr session.\n\
+    All data stays on your machine, encrypted with XChaCha20-Poly1305 + Argon2id."
 )]
 #[command(
-    after_help = "\x1b[2mVault location: %APPDATA%\\Keepr\\vault.devvault  (override with --vault-file or $KEEPR_PATH)\x1b[0m"
+    after_help = "\x1b[2mTip: Type `vault` by itself to launch the interactive CLI workspace.\nVault path: %APPDATA%\\Keepr\\vault.devvault  (override with --vault-file or $KEEPR_PATH)\x1b[0m"
 )]
 struct Cli {
-    /// Path to vault file (overrides default and $KEEPR_PATH)
-    #[arg(short, long, global = true, env = "KEEPR_PATH")]
+    #[arg(short, long, global = true, env = "KEEPR_PATH", help = "Path to vault file (overrides default and $KEEPR_PATH)")]
     vault_file: Option<PathBuf>,
 
+    #[arg(short = 'k', long, global = true, help = "Optional key-file when launching interactive mode directly")]
+    key_file: Option<PathBuf>,
+
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
+}
+
+#[derive(Subcommand, Debug)]
+enum ProjectSubcommand {
+    #[command(about = "List all projects in the vault")]
+    List {
+        #[arg(short, long)]
+        password: Option<String>,
+    },
+    #[command(about = "Create a new project in the vault")]
+    Create {
+        #[arg(help = "Project name")]
+        name: String,
+        #[arg(short, long, help = "Optional description")]
+        description: Option<String>,
+        #[arg(short, long)]
+        password: Option<String>,
+    },
+    #[command(about = "Delete a project and all its secrets")]
+    Delete {
+        #[arg(help = "Project name")]
+        name: String,
+        #[arg(short, long)]
+        password: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Initialize a new encrypted vault container
-    #[command(alias = "init")]
-    Setup {
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+    #[command(aliases = ["unlock", "interactive"], about = "Open the interactive Keepr CLI session")]
+    Shell {
+        #[arg(help = "Optional project to pre-inject into a child terminal directly (`vault shell <project>`)")]
+        project: Option<String>,
+        #[arg(short, long, default_value = "development", help = "Environment name when opening an injected shell directly")]
+        env: String,
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file for two-factor vault protection
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
     },
 
-    /// Show vault status and metadata
+    #[command(about = "Invalidate session info (CLI sessions auto-lock immediately on exit)")]
+    Lock,
+
+    #[command(alias = "init", about = "Initialize a new encrypted vault container")]
+    Setup {
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
+        password: Option<String>,
+    },
+
+    #[command(about = "Show vault status and metadata")]
     Status,
 
-    /// List all projects in the vault
+    #[command(about = "List, create, or delete projects in the vault")]
     Projects {
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
+        #[command(subcommand)]
+        action: Option<ProjectSubcommand>,
     },
 
-    /// List variables in a project environment
+    #[command(about = "List variables in a project environment")]
     List {
         #[command(flatten)]
         project: ProjectArg,
-        /// Environment name (development, staging, production)
-        #[arg(short, long, default_value = "development")]
+        #[arg(short, long, default_value = "development", help = "Environment name (development, staging, production)")]
         env: String,
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
-        /// Reveal secret values instead of masking them
-        #[arg(long, default_value_t = false)]
+        #[arg(long, default_value_t = false, help = "Reveal secret values instead of masking them")]
         reveal: bool,
     },
 
-    /// Retrieve a single secret value (outputs raw value for piping)
+    #[command(about = "Retrieve a single secret value (outputs raw value for piping)")]
     Get {
-        /// Project name when not passed positionally
-        #[arg(long = "project", value_name = "NAME")]
+        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
         project_flag: Option<String>,
-        /// `<PROJECT> <KEY>` (or `<KEY>` when `--project` is passed)
-        #[arg(required = true, num_args = 1..=2, value_name = "PROJECT KEY")]
+        #[arg(required = true, num_args = 1..=2, value_name = "PROJECT KEY", help = "`<PROJECT> <KEY>` (or `<KEY>` when `--project` is passed)")]
         args: Vec<String>,
-        /// Environment name
-        #[arg(short, long, default_value = "development")]
+        #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
     },
 
-    /// Set or update a secret variable in a project
+    #[command(about = "Set or update a variable (omit <VALUE> for hidden input prompt)")]
     Set {
-        /// Project name when not passed positionally
-        #[arg(long = "project", value_name = "NAME")]
+        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
         project_flag: Option<String>,
-        /// `<PROJECT> <KEY> <VALUE>` (or `<KEY> <VALUE>` when `--project` is passed)
-        #[arg(required = true, num_args = 2..=3, value_name = "PROJECT KEY VALUE")]
+        #[arg(required = true, num_args = 1..=3, value_name = "PROJECT KEY VALUE", help = "`<PROJECT> <KEY> [VALUE]` (or `<KEY> [VALUE]` with `--project`)")]
         args: Vec<String>,
-        /// Environment name
-        #[arg(short, long, default_value = "development")]
+        #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(long, default_value_t = false, help = "Store as non-secret configuration instead of masked secret")]
+        plain: bool,
+        #[arg(short, long, help = "Optional variable category label")]
+        category: Option<String>,
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
     },
 
-    /// Delete a variable from a project environment
+    #[command(about = "Delete a variable from a project environment")]
     Delete {
-        /// Project name when not passed positionally
-        #[arg(long = "project", value_name = "NAME")]
+        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
         project_flag: Option<String>,
-        /// `<PROJECT> <KEY>` (or `<KEY>` when `--project` is passed)
-        #[arg(required = true, num_args = 1..=2, value_name = "PROJECT KEY")]
+        #[arg(required = true, num_args = 1..=2, value_name = "PROJECT KEY", help = "`<PROJECT> <KEY>` (or `<KEY>` when `--project` is passed)")]
         args: Vec<String>,
-        /// Environment name
-        #[arg(short, long, default_value = "development")]
+        #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
     },
 
-    /// Import a .env file into a project
+    #[command(about = "Import a .env file into a project")]
     Import {
-        /// Project name when not passed positionally
-        #[arg(long = "project", value_name = "NAME")]
+        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
         project_flag: Option<String>,
-        /// `<PROJECT> <FILE>` (or `<FILE>` when `--project` is passed)
-        #[arg(required = true, num_args = 1..=2, value_name = "PROJECT FILE")]
+        #[arg(required = true, num_args = 1..=2, value_name = "PROJECT FILE", help = "`<PROJECT> <FILE>` (or `<FILE>` when `--project` is passed)")]
         args: Vec<String>,
-        /// Environment name
-        #[arg(short, long, default_value = "development")]
+        #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
     },
 
-    /// Export project environment variables to stdout in .env format
+    #[command(about = "Export project environment variables as .env format")]
     Export {
         #[command(flatten)]
         project: ProjectArg,
-        /// Environment name
-        #[arg(short, long, default_value = "development")]
+        #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, help = "Write privately with owner-only ACL instead of stdout")]
+        out: Option<PathBuf>,
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
     },
 
-    /// Create a private encrypted backup copy of the vault
+    #[command(about = "Create a private encrypted backup copy of the vault")]
     Backup {
-        /// Destination path for the backup file
+        #[arg(help = "Destination path for the backup file")]
         dest: PathBuf,
     },
 
-    /// Verify the cryptographic integrity of the vault file
+    #[command(about = "Verify the cryptographic integrity of the vault file")]
     Verify {
-        /// Inspect the file format without unlocking the vault
-        #[arg(long, conflicts_with = "key_file")]
+        #[arg(long, conflicts_with = "key_file", help = "Inspect the file format without unlocking the vault")]
         structure_only: bool,
-        /// Key file for vaults protected by a second factor
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
     },
 
-    /// Spawn a child command with injected project environment variables
+    #[command(about = "Spawn a child command with injected project environment variables")]
     Run {
         #[command(flatten)]
         project: ProjectArg,
-        /// Environment name
-        #[arg(short, long, default_value = "development")]
+        #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        /// Master password (prompted securely if omitted)
-        #[arg(short, long)]
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        /// Optional key-file
-        #[arg(short, long)]
-        key_file: Option<PathBuf>,
-        /// Command and arguments to execute
-        #[arg(last = true, required = true)]
+        #[arg(last = true, required = true, help = "Command and arguments to execute")]
         command: Vec<String>,
     },
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-/// Resolve `<PROJECT>` plus trailing arguments whether `--project` or positional form is used.
 fn resolve_project_and_tail(
     project_flag: Option<String>,
     mut args: Vec<String>,
-    expected_tail: usize,
+    min_tail: usize,
+    max_tail: usize,
     usage_hint: &str,
 ) -> VaultResult<(String, Vec<String>)> {
     match project_flag {
         Some(proj) => {
-            if args.len() != expected_tail {
+            if args.len() < min_tail || args.len() > max_tail {
                 return Err(VaultError::Storage(format!(
-                    "Expected {} argument(s) with --project ({})",
-                    expected_tail, usage_hint
+                    "Invalid arguments for --project ({})",
+                    usage_hint
                 )));
             }
             Ok((proj, args))
         }
         None => {
-            if args.len() != expected_tail + 1 {
+            if args.len() < min_tail + 1 || args.len() > max_tail + 1 {
                 return Err(VaultError::Storage(format!(
-                    "Expected <PROJECT> followed by {} argument(s) ({})",
-                    expected_tail, usage_hint
+                    "Invalid arguments ({})",
+                    usage_hint
                 )));
             }
             let proj = args.remove(0);
@@ -306,485 +242,133 @@ fn resolve_project_and_tail(
     }
 }
 
-/// Resolve the vault file path: `--vault-file` flag > `$KEEPR_PATH` > `%APPDATA%\Keepr\vault.devvault`.
-fn get_default_vault_path() -> PathBuf {
-    if let Ok(path) = env::var("KEEPR_PATH") {
-        return PathBuf::from(path);
-    }
-    if let Ok(path) = env::var("DEVVAULT_PATH") {
-        eprintln!(
-            "{}{}warning:{} $DEVVAULT_PATH is deprecated, use $KEEPR_PATH instead{}",
-            style::BOLD,
-            style::YELLOW,
-            style::RESET,
-            style::RESET
-        );
-        return PathBuf::from(path);
-    }
-    let app_data = env::var("APPDATA").unwrap_or_else(|_| ".".into());
-    let keepr_path = PathBuf::from(&app_data).join("Keepr").join("vault.devvault");
-    let legacy_path = PathBuf::from(&app_data)
-        .join("DevVault")
-        .join("vault.devvault");
-    if keepr_path.exists() {
-        return keepr_path;
-    }
-    if legacy_path.exists() {
-        return legacy_path;
-    }
-    keepr_path
-}
-
-/// Current UNIX epoch seconds.
-fn now_epoch_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
-/// Read optional key-file bytes into a zeroizing buffer.
-fn read_key_file(path: Option<&Path>) -> VaultResult<Option<Zeroizing<Vec<u8>>>> {
-    match path {
-        Some(p) => {
-            let bytes = fs::read(p).map_err(|e| {
-                VaultError::Storage(format!("Failed to read key file at {:?}: {}", p, e))
-            })?;
-            Ok(Some(Zeroizing::new(bytes)))
-        }
-        None => Ok(None),
-    }
-}
-
-/// Load and unlock the vault container while zeroizing transient credential buffers.
-fn unlock_vault(
-    engine: &StorageEngine,
-    password: Option<String>,
-    key_file: Option<&Path>,
-) -> VaultResult<(EnvelopeHeader, VaultHeader, DataEncryptionKey, Vault)> {
-    let pwd = Zeroizing::new(password.unwrap_or_else(prompt_password));
-    let kf_bytes = read_key_file(key_file)?;
-    let (env, header, payload) = engine.load()?;
-    let (dek, vault) = Lifecycle::unlock_with_password(
-        &header,
-        &env.vault_id,
-        env.format_version,
-        &pwd,
-        kf_bytes.as_deref().map(|v| v.as_slice()),
-        &payload,
-    )?;
-    Ok((env, header, dek, vault))
-}
-
-/// Prompt for master password interactively or via `$KEEPR_PASSWORD` env var.
-fn prompt_password() -> String {
-    if let Ok(pwd) = env::var("KEEPR_PASSWORD") {
-        return pwd;
-    }
-    if let Ok(pwd) = env::var("DEVVAULT_PASSWORD") {
-        return pwd;
-    }
-    eprint!("{}Master Password:{} ", style::BOLD, style::RESET);
-    rpassword::read_password().unwrap_or_default()
-}
-
-/// Prompt for password with confirmation (for setup).
-fn prompt_password_confirmed() -> String {
-    eprint!(
-        "{}Choose Master Password (min {} chars):{} ",
-        style::BOLD,
-        MIN_PASSWORD_LEN,
-        style::RESET
-    );
-    let pwd = rpassword::read_password().unwrap_or_default();
-
-    eprint!("{}Confirm Master Password:{} ", style::BOLD, style::RESET);
-    let confirm = rpassword::read_password().unwrap_or_default();
-
-    if pwd != confirm {
-        eprintln!(
-            "\n{}{}error:{} Passwords do not match",
-            style::BOLD,
-            style::RED,
-            style::RESET
-        );
-        std::process::exit(1);
-    }
-    pwd
-}
-
-/// Print a success message with green checkmark.
-fn print_ok(msg: &str) {
-    eprintln!("{}{}  ✓{} {}", style::BOLD, style::GREEN, style::RESET, msg);
-}
-
-/// Print an error message with red cross.
-fn print_err(msg: &str) {
-    eprintln!("{}{}  ✗{} {}", style::BOLD, style::RED, style::RESET, msg);
-}
-
-/// Print a labeled key-value pair to stdout.
-fn print_field(label: &str, value: &str) {
-    println!("  {}{:<20}{} {}", style::DIM, label, style::RESET, value);
-}
-
-/// Format a unix timestamp into a human-readable date-time string.
-fn format_timestamp(epoch: u64) -> String {
-    let secs = epoch as i64;
-    let days = secs / 86400;
-    let time_of_day = secs % 86400;
-    let hours = time_of_day / 3600;
-    let minutes = (time_of_day % 3600) / 60;
-    let seconds = time_of_day % 60;
-
-    let z = days + 719468;
-    let era = (if z >= 0 { z } else { z - 146096 }) / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + (if mp < 10 { 3 } else { -9 });
-    let y = if m <= 2 { y + 1 } else { y };
-
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC",
-        y, m, d, hours, minutes, seconds
-    )
-}
-
-/// Format byte count human-readably.
-fn format_bytes(bytes: usize) -> String {
-    if bytes < 1024 {
-        format!("{} B", bytes)
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.0)
-    } else {
-        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-    }
-}
-
-// ─── Main ────────────────────────────────────────────────────────────────────
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     style::enable_ansi();
 
     let cli = Cli::parse();
-    let vault_path = cli.vault_file.unwrap_or_else(get_default_vault_path);
+    let vault_path = cli.vault_file.unwrap_or_else(ops::get_default_vault_path);
+    let key_file = cli.key_file;
+
+    let Some(command) = cli.command else {
+        if !std::io::stdin().is_terminal() {
+            Cli::command().print_help()?;
+            println!();
+            return Ok(());
+        }
+        return interactive::run_interactive(&vault_path, key_file, None);
+    };
+
     let engine = StorageEngine::new(&vault_path);
 
-    match cli.command {
-        Commands::Setup { password, key_file } => {
-            let _writer = engine.lock_writer()?;
-            if engine.exists() {
-                print_err(&format!("Vault already exists at {:?}", vault_path));
-                eprintln!(
-                    "  {}Use a different --vault-file path to create a second vault.{}",
-                    style::DIM,
-                    style::RESET
-                );
-                std::process::exit(1);
+    match command {
+        Commands::Shell {
+            project,
+            env,
+            password,
+        } => {
+            if let Some(proj_name) = project {
+                let (v_env, _header, dek, vault) =
+                    ops::unlock_vault(&engine, password, key_file.as_deref())?;
+                let mut session = SessionManager::default();
+                session.unlock(v_env.vault_id, dek, vault)?;
+                let vars = session.get_process_environment(&proj_name, &env)?;
+                session.lock();
+                let code = ops::spawn_injected_shell(&proj_name, &env, vars)?;
+                std::process::exit(code);
+            } else {
+                return interactive::run_interactive(&vault_path, key_file, password);
             }
+        }
 
-            eprintln!(
-                "\n{}{}  {} Vault Setup{}",
-                style::BOLD,
-                style::CYAN,
-                BRAND,
-                style::RESET
+        Commands::Lock => {
+            style::print_ok(
+                "One-shot CLI commands zeroize keys immediately on exit; interactive shells lock on `lock`, `exit`, idle timeout, or Windows lock.",
             );
-            eprintln!(
-                "  {}Your vault will be encrypted with XChaCha20-Poly1305 + Argon2id.{}",
-                style::DIM,
-                style::RESET
-            );
-            eprintln!(
-                "  {}Windows file permissions grant access to the owner and SYSTEM.{}\n",
-                style::DIM,
-                style::RESET
-            );
+        }
 
-            let pwd = Zeroizing::new(match password {
-                Some(p) => p,
-                None => prompt_password_confirmed(),
-            });
-
-            if pwd.len() < MIN_PASSWORD_LEN {
-                print_err(&format!(
-                    "Master password must be at least {} characters (got {})",
-                    MIN_PASSWORD_LEN,
-                    pwd.len()
-                ));
-                std::process::exit(1);
-            }
-
-            let kf_bytes = read_key_file(key_file.as_deref())?;
-            let now = now_epoch_secs();
-
-            let (vid, header, _dek, rec_secret, ciphertext) = Lifecycle::initialize_vault(
-                &pwd,
-                kf_bytes.as_deref().map(|v| v.as_slice()),
-                now,
-            )?;
-
-            engine.commit_atomic(&vid, &header, &ciphertext)?;
-
-            eprintln!();
-            print_ok(&format!("Vault initialized at {:?}", vault_path));
+        Commands::Setup { password } => {
+            style::print_banner("Vault Setup");
+            let (_header, _dek, rec_secret, _vault) =
+                ops::setup_vault(&engine, password, key_file.as_deref())?;
+            style::print_ok(&format!("Vault initialized at {:?}", vault_path));
             if key_file.is_some() {
-                print_ok("Key-file enrolled as second factor");
+                style::print_ok("Key-file enrolled as second factor");
             }
-
-            eprintln!(
-                "\n  {}{}┌─────────────────────────────────────────────────────────────┐{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!(
-                "  {}{}│  EMERGENCY RECOVERY CODE — STORE THIS SAFELY OFFLINE       │{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!(
-                "  {}{}├─────────────────────────────────────────────────────────────┤{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!(
-                "  {}{}│  {}{}{}{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET,
-                rec_secret.to_formatted_code(),
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!(
-                "  {}{}├─────────────────────────────────────────────────────────────┤{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!(
-                "  {}{}│  If you lose your password, this is the ONLY way to        │{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!(
-                "  {}{}│  recover your secrets. Write it down and store it safely.   │{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!(
-                "  {}{}└─────────────────────────────────────────────────────────────┘{}",
-                style::BOLD,
-                style::YELLOW,
-                style::RESET
-            );
-            eprintln!();
+            style::render_recovery_box(&rec_secret.to_formatted_code());
         }
 
         Commands::Status => {
-            println!(
-                "\n{}{}  {} Vault Status{}\n",
-                style::BOLD,
-                style::CYAN,
-                BRAND,
-                style::RESET
-            );
-
-            if !engine.exists() {
-                print_field(
-                    "State",
-                    &format!("{}Not Initialized{}", style::YELLOW, style::RESET),
-                );
-                print_field("Path", &format!("{:?}", vault_path));
-                println!(
-                    "\n  {}Run `vault setup` to create a new vault.{}\n",
-                    style::DIM,
-                    style::RESET
-                );
-                return Ok(());
+            if ops::print_status(&engine, None).is_err() {
+                std::process::exit(1);
             }
-
-            match engine.load() {
-                Ok((env, header, payload)) => {
-                    let file_size = fs::metadata(&vault_path)
-                        .map(|m| m.len() as usize)
-                        .unwrap_or(0);
-
-                    print_field(
-                        "State",
-                        &format!("{}● Initialized{}", style::GREEN, style::RESET),
-                    );
-                    print_field("Path", &format!("{:?}", vault_path));
-                    print_field("Vault ID", &env.vault_id.to_string());
-                    print_field("Format", &format!("DEVV v{}", env.format_version));
-                    print_field("Generation", &header.generation.to_string());
-                    print_field("Created", &format_timestamp(header.created_at));
-                    print_field("Updated", &format_timestamp(header.updated_at));
-                    print_field("File Size", &format_bytes(file_size));
-                    print_field(
-                        "Payload",
-                        &format!("{} (encrypted)", format_bytes(payload.len())),
-                    );
-                    print_field(
-                        "KDF",
-                        &format!(
-                            "Argon2id  mem={} KiB  t={}  p={}",
-                            header.kdf_params.memory_kib,
-                            header.kdf_params.iterations,
-                            header.kdf_params.parallelism
-                        ),
-                    );
-                    let wh_status = if header.windows_hello_slot.is_some() {
-                        format!("{}Enrolled{}", style::GREEN, style::RESET)
-                    } else {
-                        format!("{}Not enrolled{}", style::DIM, style::RESET)
-                    };
-                    print_field("Windows Hello", &wh_status);
-                    print_field("File structure", "Valid");
-                }
-                Err(e) => {
-                    print_field(
-                        "State",
-                        &format!("{}✗ CORRUPTED{}", style::RED, style::RESET),
-                    );
-                    print_field("Path", &format!("{:?}", vault_path));
-                    print_field("Error", &e.to_string());
-                    std::process::exit(1);
-                }
-            }
-            println!();
         }
 
-        Commands::Projects { password, key_file } => {
-            let (_env, _header, _dek, vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
-
-            let projects: Vec<&Project> = {
-                let mut v: Vec<_> = vault.projects.values().collect();
-                v.sort_by_key(|p| &p.name);
-                v
-            };
-
-            if projects.is_empty() {
-                println!(
-                    "\n  {}No projects yet. Use `vault set <project> <key> <value>` to create one.{}\n",
-                    style::DIM,
-                    style::RESET
-                );
-                return Ok(());
+        Commands::Projects { password, action } => match action {
+            None | Some(ProjectSubcommand::List { .. }) => {
+                let sub_pwd = match action {
+                    Some(ProjectSubcommand::List { password: p }) => p.or(password),
+                    _ => password,
+                };
+                let (_env, _header, _dek, vault) =
+                    ops::unlock_vault(&engine, sub_pwd, key_file.as_deref())?;
+                ops::print_projects(&vault, None);
             }
-
-            println!(
-                "\n{}{}  Projects{} ({} total)\n",
-                style::BOLD,
-                style::CYAN,
-                style::RESET,
-                projects.len()
-            );
-
-            for p in &projects {
-                let total_vars: usize = p.environments.values().map(|v| v.len()).sum();
-                let envs: Vec<String> = p
-                    .environments
-                    .keys()
-                    .filter(|k| !p.environments[k.as_str()].is_empty())
-                    .cloned()
-                    .collect();
-
-                println!(
-                    "  {}{}{:<24}{} {}{} vars{}  {}{}{}",
-                    style::BOLD,
-                    style::MAGENTA,
-                    p.name,
-                    style::RESET,
-                    style::DIM,
-                    total_vars,
-                    style::RESET,
-                    style::DIM,
-                    if envs.is_empty() {
-                        String::new()
-                    } else {
-                        format!("[{}]", envs.join(", "))
-                    },
-                    style::RESET,
-                );
+            Some(ProjectSubcommand::Create {
+                name,
+                description,
+                password: sub_pwd,
+            }) => {
+                let _writer = engine.lock_writer()?;
+                let (v_env, mut header, dek, mut vault) =
+                    ops::unlock_vault(&engine, sub_pwd.or(password), key_file.as_deref())?;
+                let now = ops::now_epoch_secs();
+                let proj = Project::new(&name, description, now)?;
+                vault.add_project(proj)?;
+                let ct = vault_core::lifecycle::Lifecycle::seal_payload_v2(
+                    &mut header,
+                    &v_env.vault_id,
+                    &dek,
+                    &vault,
+                    now,
+                )?;
+                engine.commit_atomic(&v_env.vault_id, &header, &ct)?;
+                style::print_ok(&format!("Created project '{}'", name));
             }
-            println!();
-        }
+            Some(ProjectSubcommand::Delete {
+                name,
+                password: sub_pwd,
+            }) => {
+                let _writer = engine.lock_writer()?;
+                let (v_env, mut header, dek, mut vault) =
+                    ops::unlock_vault(&engine, sub_pwd.or(password), key_file.as_deref())?;
+                let id = vault
+                    .get_project_by_name(&name)
+                    .ok_or_else(|| VaultError::ProjectNotFound(name.clone()))?
+                    .id;
+                vault.remove_project(&id);
+                let now = ops::now_epoch_secs();
+                let ct = vault_core::lifecycle::Lifecycle::seal_payload_v2(
+                    &mut header,
+                    &v_env.vault_id,
+                    &dek,
+                    &vault,
+                    now,
+                )?;
+                engine.commit_atomic(&v_env.vault_id, &header, &ct)?;
+                style::print_ok(&format!("Deleted project '{}'", name));
+            }
+        },
 
         Commands::List {
             project,
             env,
             password,
-            key_file,
             reveal,
         } => {
             let project = project.resolve();
             let (_env, _header, _dek, vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
-
-            let proj = vault
-                .get_project_by_name(&project)
-                .ok_or_else(|| VaultError::ProjectNotFound(project.clone()))?;
-
-            let vars = proj.get_environment_variables(&env).unwrap_or(&[]);
-
-            println!(
-                "\n{}{}  {}{} → {}  ({} variables)\n",
-                style::BOLD,
-                style::CYAN,
-                project,
-                style::RESET,
-                env,
-                vars.len()
-            );
-
-            if vars.is_empty() {
-                println!(
-                    "  {}No variables in this environment.{}\n",
-                    style::DIM,
-                    style::RESET
-                );
-                return Ok(());
-            }
-
-            let max_key_len = vars.iter().map(|v| v.key.len()).max().unwrap_or(0);
-
-            for v in vars {
-                let display_val = if reveal || !v.is_secret {
-                    v.value.expose_secret().to_string()
-                } else {
-                    format!("{}••••••••{}", style::DIM, style::RESET)
-                };
-
-                println!(
-                    "  {}{:<width$}{}  =  {}",
-                    style::BOLD,
-                    v.key,
-                    style::RESET,
-                    display_val,
-                    width = max_key_len
-                );
-            }
-
-            if !reveal {
-                println!(
-                    "\n  {}Use --reveal to show secret values.{}\n",
-                    style::DIM,
-                    style::RESET
-                );
-            } else {
-                println!();
-            }
+                ops::unlock_vault(&engine, password, key_file.as_deref())?;
+            ops::print_variables(&vault, &project, &env, reveal)?;
         }
 
         Commands::Get {
@@ -792,24 +376,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             args,
             env,
             password,
-            key_file,
         } => {
-            let (project, mut tail) =
-                resolve_project_and_tail(project_flag, args, 1, "vault get <PROJECT> <KEY>")?;
+            let (project, mut tail) = resolve_project_and_tail(
+                project_flag,
+                args,
+                1,
+                1,
+                "vault get <PROJECT> <KEY> | vault get --project <PROJECT> <KEY>",
+            )?;
             let key = tail.remove(0);
 
             let (_env, _header, _dek, vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
-
+                ops::unlock_vault(&engine, password, key_file.as_deref())?;
             let proj = vault
                 .get_project_by_name(&project)
                 .ok_or_else(|| VaultError::ProjectNotFound(project.clone()))?;
-
             let vars = proj.get_environment_variables(&env).unwrap_or(&[]);
+
             if let Some(v) = vars.iter().find(|item| item.key == key) {
                 print!("{}", v.value.expose_secret());
             } else {
-                print_err(&format!(
+                style::print_err(&format!(
                     "Key '{}' not found in project '{}' [{}]",
                     key, project, env
                 ));
@@ -821,42 +408,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             project_flag,
             args,
             env,
+            plain,
+            category,
             password,
-            key_file,
         } => {
             let (project, mut tail) = resolve_project_and_tail(
                 project_flag,
                 args,
+                1,
                 2,
-                "vault set <PROJECT> <KEY> <VALUE>",
+                "vault set <PROJECT> <KEY> [VALUE] | vault set --project <PROJECT> <KEY> [VALUE]",
             )?;
             let key = tail.remove(0);
-            let value = tail.remove(0);
+            let value = if tail.is_empty() {
+                let prompt = format!("Value for {} (hidden): ", key);
+                SecretString::from(ops::prompt_hidden(&prompt).to_string())
+            } else {
+                SecretString::from(tail.remove(0))
+            };
 
             let _writer = engine.lock_writer()?;
             let (v_env, mut header, dek, mut vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
+                ops::unlock_vault(&engine, password, key_file.as_deref())?;
+            let now = ops::now_epoch_secs();
+            let created_project = ops::upsert_variable_with_category(
+                &mut vault,
+                &project,
+                &env,
+                &key,
+                value,
+                (!plain, category),
+                now,
+            )?;
 
-            let now = now_epoch_secs();
-            let created_project = if vault.get_project_by_name(&project).is_none() {
-                let new_proj = Project::new(&project, None, now)?;
-                vault.add_project(new_proj)?;
-                true
-            } else {
-                false
-            };
-
-            let proj = vault.get_project_by_name_mut(&project).unwrap();
-            proj.set_variable(&env, &key, SecretString::from(value), true, None, now)?;
-
-            let p_ciphertext =
-                Lifecycle::seal_payload_v2(&mut header, &v_env.vault_id, &dek, &vault, now)?;
+            let p_ciphertext = vault_core::lifecycle::Lifecycle::seal_payload_v2(
+                &mut header,
+                &v_env.vault_id,
+                &dek,
+                &vault,
+                now,
+            )?;
             engine.commit_atomic(&v_env.vault_id, &header, &p_ciphertext)?;
 
             if created_project {
-                print_ok(&format!("Created project '{}'", project));
+                style::print_ok(&format!("Created project '{}'", project));
             }
-            print_ok(&format!(
+            style::print_ok(&format!(
                 "Set '{}{}{}' in {}{}{} [{}]",
                 style::BOLD,
                 key,
@@ -873,33 +470,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             args,
             env,
             password,
-            key_file,
         } => {
-            let (project, mut tail) =
-                resolve_project_and_tail(project_flag, args, 1, "vault delete <PROJECT> <KEY>")?;
+            let (project, mut tail) = resolve_project_and_tail(
+                project_flag,
+                args,
+                1,
+                1,
+                "vault delete <PROJECT> <KEY> | vault delete --project <PROJECT> <KEY>",
+            )?;
             let key = tail.remove(0);
 
             let _writer = engine.lock_writer()?;
             let (v_env, mut header, dek, mut vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
-
-            let now = now_epoch_secs();
+                ops::unlock_vault(&engine, password, key_file.as_deref())?;
+            let now = ops::now_epoch_secs();
             let proj = vault
                 .get_project_by_name_mut(&project)
                 .ok_or_else(|| VaultError::ProjectNotFound(project.clone()))?;
 
             if !proj.remove_variable(&env, &key, now)? {
-                print_err(&format!(
+                style::print_err(&format!(
                     "Key '{}' not found in project '{}' [{}]",
                     key, project, env
                 ));
                 std::process::exit(1);
             }
 
-            let p_ciphertext =
-                Lifecycle::seal_payload_v2(&mut header, &v_env.vault_id, &dek, &vault, now)?;
+            let p_ciphertext = vault_core::lifecycle::Lifecycle::seal_payload_v2(
+                &mut header,
+                &v_env.vault_id,
+                &dek,
+                &vault,
+                now,
+            )?;
             engine.commit_atomic(&v_env.vault_id, &header, &p_ciphertext)?;
-            print_ok(&format!(
+            style::print_ok(&format!(
                 "Deleted '{}' from {}{}{} [{}]",
                 key,
                 style::MAGENTA,
@@ -914,44 +519,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             args,
             env,
             password,
-            key_file,
         } => {
-            let (project, mut tail) =
-                resolve_project_and_tail(project_flag, args, 1, "vault import <PROJECT> <FILE>")?;
+            let (project, mut tail) = resolve_project_and_tail(
+                project_flag,
+                args,
+                1,
+                1,
+                "vault import <PROJECT> <FILE> | vault import --project <PROJECT> <FILE>",
+            )?;
             let file = PathBuf::from(tail.remove(0));
 
-            let content = fs::read_to_string(&file).map_err(|e| {
+            let content = Zeroizing::new(std::fs::read_to_string(&file).map_err(|e| {
                 VaultError::Storage(format!("Failed to read file {:?}: {}", file, e))
-            })?;
-            let parsed_vars = EnvParser::parse(&content)?;
+            })?);
 
             let _writer = engine.lock_writer()?;
             let (v_env, mut header, dek, mut vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
+                ops::unlock_vault(&engine, password, key_file.as_deref())?;
+            let now = ops::now_epoch_secs();
+            let (created_project, count) =
+                ops::import_env_into_vault(&mut vault, &project, &env, &content, now)?;
 
-            let now = now_epoch_secs();
-            let created_project = if vault.get_project_by_name(&project).is_none() {
-                let new_proj = Project::new(&project, None, now)?;
-                vault.add_project(new_proj)?;
-                true
-            } else {
-                false
-            };
-
-            let count = parsed_vars.len();
-            let proj = vault.get_project_by_name_mut(&project).unwrap();
-            for (k, v) in parsed_vars {
-                proj.set_variable(&env, &k, v, true, None, now)?;
-            }
-
-            let p_ciphertext =
-                Lifecycle::seal_payload_v2(&mut header, &v_env.vault_id, &dek, &vault, now)?;
+            let p_ciphertext = vault_core::lifecycle::Lifecycle::seal_payload_v2(
+                &mut header,
+                &v_env.vault_id,
+                &dek,
+                &vault,
+                now,
+            )?;
             engine.commit_atomic(&v_env.vault_id, &header, &p_ciphertext)?;
 
             if created_project {
-                print_ok(&format!("Created project '{}'", project));
+                style::print_ok(&format!("Created project '{}'", project));
             }
-            print_ok(&format!(
+            style::print_ok(&format!(
                 "Imported {} variables into {}{}{} [{}] from {:?}",
                 count,
                 style::MAGENTA,
@@ -965,35 +566,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Export {
             project,
             env,
+            out,
             password,
-            key_file,
         } => {
             let project = project.resolve();
             let (_env, _header, _dek, vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
-
-            let proj = vault
-                .get_project_by_name(&project)
-                .ok_or_else(|| VaultError::ProjectNotFound(project.clone()))?;
-
-            let vars = proj.get_environment_variables(&env).unwrap_or(&[]);
-            let list: Vec<(String, SecretString)> = vars
-                .iter()
-                .map(|v| (v.key.clone(), v.value.clone()))
-                .collect();
-            let exported = EnvParser::serialize(&list);
-            print!("{}", exported);
+                ops::unlock_vault(&engine, password, key_file.as_deref())?;
+            let exported = ops::export_env_string(&vault, &project, &env)?;
+            match out {
+                Some(path) => {
+                    ops::write_private_export_file(&path, &exported)?;
+                    style::print_ok(&format!(
+                        "Exported [{} / {}] to {:?} with owner-only permissions",
+                        project, env, path
+                    ));
+                }
+                None => print!("{}", *exported),
+            }
         }
 
         Commands::Backup { dest } => {
             engine.create_backup(&dest)?;
-            print_ok(&format!("Encrypted backup created at {:?}", dest));
+            style::print_ok(&format!("Encrypted backup created at {:?}", dest));
         }
 
-        Commands::Verify {
-            structure_only,
-            key_file,
-        } => {
+        Commands::Verify { structure_only } => {
             println!(
                 "\n{}{}  {} Vault Integrity Check{}\n",
                 style::BOLD,
@@ -1004,7 +601,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             match engine.load() {
                 Ok((env, header, payload)) => {
-                    print_field(
+                    style::print_field(
                         "Envelope",
                         &format!(
                             "{}Valid{} (DEVV v{})",
@@ -1013,7 +610,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             env.format_version
                         ),
                     );
-                    print_field(
+                    style::print_field(
                         "Header",
                         &format!(
                             "{}Valid{} (Generation {})",
@@ -1022,13 +619,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             header.generation
                         ),
                     );
-                    print_field("Encrypted payload", &format_bytes(payload.len()));
+                    style::print_field("Encrypted payload", &style::format_bytes(payload.len()));
                     if structure_only {
-                        print_ok("File structure valid. Payload authentication skipped.");
+                        style::print_ok(
+                            "File structure valid. Payload authentication skipped.",
+                        );
                     } else {
-                        let key = read_key_file(key_file.as_deref())?;
-                        let pwd = Zeroizing::new(prompt_password());
-                        Lifecycle::unlock_with_password(
+                        let key = ops::read_key_file(key_file.as_deref())?;
+                        let pwd = ops::prompt_password();
+                        vault_core::lifecycle::Lifecycle::unlock_with_password(
                             &header,
                             &env.vault_id,
                             env.format_version,
@@ -1036,74 +635,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             key.as_deref().map(|v| v.as_slice()),
                             &payload,
                         )?;
-                        print_ok("Encrypted payload authenticated");
+                        style::print_ok("Encrypted payload authenticated");
                     }
                 }
                 Err(e) => {
-                    print_err(&format!("Integrity check FAILED: {}", e));
+                    style::print_err(&format!("Integrity check FAILED: {}", e));
                     std::process::exit(1);
                 }
             }
-            eprintln!();
+            println!();
         }
 
         Commands::Run {
             project,
             env,
             password,
-            key_file,
             command,
         } => {
             let project = project.resolve();
             let (v_env, _header, dek, vault) =
-                unlock_vault(&engine, password, key_file.as_deref())?;
+                ops::unlock_vault(&engine, password, key_file.as_deref())?;
 
-            let mut session = vault_session::SessionManager::default();
+            let mut session = SessionManager::default();
             session.unlock(v_env.vault_id, dek, vault)?;
-
             let vars = session.get_process_environment(&project, &env)?;
-            let var_count = vars.len();
-
-            let mut cmd = Command::new(&command[0]);
-            if command.len() > 1 {
-                cmd.args(&command[1..]);
-            }
-
-            // Command inherits the parent environment. Keep Keepr's own login
-            // credentials out of it before overlaying the project's variables.
-            cmd.env_remove("KEEPR_PASSWORD");
-            cmd.env_remove("DEVVAULT_PASSWORD");
-            for (key, secret_val) in vars {
-                cmd.env(&key, secret_val.expose_secret());
-            }
-
-            // Lock and zeroize session before entering child process wait loop
             session.lock();
 
-            eprintln!(
-                "{}{}  ▶{} Injecting {} secrets from {}{}{} [{}] → {}{}",
-                style::BOLD,
-                style::GREEN,
-                style::RESET,
-                var_count,
-                style::MAGENTA,
-                project,
-                style::RESET,
-                env,
-                command.join(" "),
-                style::RESET,
-            );
-
-            cmd.stdin(Stdio::inherit());
-            cmd.stdout(Stdio::inherit());
-            cmd.stderr(Stdio::inherit());
-
-            let mut child = cmd.spawn().map_err(|e| {
-                VaultError::Storage(format!("Failed to execute command '{:?}': {}", command, e))
-            })?;
-
-            let status = child.wait()?;
-            std::process::exit(status.code().unwrap_or(1));
+            let code = ops::spawn_injected_command(&project, &env, vars, &command)?;
+            std::process::exit(code);
         }
     }
 
@@ -1113,23 +672,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
+    use vault_core::lifecycle::Lifecycle;
 
     #[test]
-    fn parses_run_with_positional_and_project_flag() {
+    fn parses_bare_vault_and_shell_subcommands() {
+        let bare = Cli::try_parse_from(["vault"]).unwrap();
+        assert!(bare.command.is_none());
+
+        let unlock = Cli::try_parse_from(["vault", "unlock"]).unwrap();
+        assert!(matches!(unlock.command, Some(Commands::Shell { .. })));
+
+        let injected_shell =
+            Cli::try_parse_from(["vault", "shell", "keepr-api", "-e", "staging"]).unwrap();
+        match injected_shell.command {
+            Some(Commands::Shell {
+                project, env, ..
+            }) => {
+                assert_eq!(project.as_deref(), Some("keepr-api"));
+                assert_eq!(env, "staging");
+            }
+            other => panic!("unexpected: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn parses_run_and_projects_subcommands() {
         let positional =
-            Cli::try_parse_from(["vault", "run", "keepr-api", "--", "npm", "run", "dev"]).unwrap();
+            Cli::try_parse_from(["vault", "run", "keepr-api", "--", "python", "app.py"]).unwrap();
         match positional.command {
-            Commands::Run {
+            Some(Commands::Run {
                 project,
                 env,
                 command,
                 ..
-            } => {
+            }) => {
                 assert_eq!(project.resolve(), "keepr-api");
                 assert_eq!(env, "development");
-                assert_eq!(command, vec!["npm", "run", "dev"]);
+                assert_eq!(command, vec!["python", "app.py"]);
             }
-            other => panic!("unexpected command: {:?}", other),
+            other => panic!("unexpected: {:?}", other),
         }
 
         let flagged = Cli::try_parse_from([
@@ -1140,65 +722,57 @@ mod tests {
             "--env",
             "production",
             "--",
-            "npm",
+            "cargo",
             "run",
-            "dev",
         ])
         .unwrap();
         match flagged.command {
-            Commands::Run {
+            Some(Commands::Run {
                 project,
                 env,
                 command,
                 ..
-            } => {
+            }) => {
                 assert_eq!(project.resolve(), "keepr-api");
                 assert_eq!(env, "production");
-                assert_eq!(command, vec!["npm", "run", "dev"]);
+                assert_eq!(command, vec!["cargo", "run"]);
             }
-            other => panic!("unexpected command: {:?}", other),
+            other => panic!("unexpected: {:?}", other),
         }
+
+        assert!(Cli::try_parse_from(["vault", "projects"]).is_ok());
+        assert!(Cli::try_parse_from(["vault", "projects", "create", "new-api"]).is_ok());
+        assert!(Cli::try_parse_from(["vault", "projects", "delete", "old-api"]).is_ok());
+        assert!(Cli::try_parse_from(["vault", "set", "--project", "api", "API_KEY"]).is_ok());
+        assert!(Cli::try_parse_from(["vault", "set", "api", "API_KEY"]).is_ok());
+        assert!(Cli::try_parse_from(["vault", "set", "api", "API_KEY", "val"]).is_ok());
     }
 
     #[test]
-    fn resolves_project_with_flag_and_positional_tail_args() {
-        let (p1, tail1) = resolve_project_and_tail(
-            None,
-            vec!["app".into(), "KEY".into(), "VAL".into()],
-            2,
-            "set",
-        )
-        .unwrap();
+    fn resolves_flexible_project_and_tail_args() {
+        let (p1, t1) =
+            resolve_project_and_tail(None, vec!["app".into(), "KEY".into()], 1, 2, "set").unwrap();
         assert_eq!(p1, "app");
-        assert_eq!(tail1, vec!["KEY", "VAL"]);
+        assert_eq!(t1, vec!["KEY"]);
 
-        let (p2, tail2) = resolve_project_and_tail(
+        let (p2, t2) = resolve_project_and_tail(
             Some("app".into()),
             vec!["KEY".into(), "VAL".into()],
+            1,
             2,
             "set",
         )
         .unwrap();
         assert_eq!(p2, "app");
-        assert_eq!(tail2, vec!["KEY", "VAL"]);
+        assert_eq!(t2, vec!["KEY", "VAL"]);
 
-        assert!(resolve_project_and_tail(Some("app".into()), vec!["ONLY_KEY".into()], 2, "set").is_err());
-        assert!(resolve_project_and_tail(None, vec!["ONLY_PROJECT".into()], 2, "set").is_err());
+        assert!(resolve_project_and_tail(Some("app".into()), vec![], 1, 2, "set").is_err());
+        assert!(resolve_project_and_tail(None, vec!["only-proj".into()], 1, 2, "set").is_err());
     }
 
     #[test]
-    fn parses_list_export_set_get_variants() {
-        assert!(Cli::try_parse_from(["vault", "list", "--project", "api"]).is_ok());
-        assert!(Cli::try_parse_from(["vault", "list", "api", "--reveal"]).is_ok());
-        assert!(Cli::try_parse_from(["vault", "export", "--project", "api", "-e", "staging"]).is_ok());
-        assert!(Cli::try_parse_from(["vault", "set", "--project", "api", "DB", "pg://1"]).is_ok());
-        assert!(Cli::try_parse_from(["vault", "get", "api", "DB"]).is_ok());
-        assert!(Cli::try_parse_from(["vault", "run"]).is_err());
-    }
-
-    #[test]
-    fn end_to_end_unlock_and_modify_temp_vault() {
-        let dir = tempfile::tempdir().unwrap();
+    fn end_to_end_setup_unlock_and_private_export() {
+        let dir = tempdir().unwrap();
         let vault_file = dir.path().join("test.devvault");
         let engine = StorageEngine::new(&vault_file);
         let password = "strong-test-password-123".to_string();
@@ -1208,35 +782,32 @@ mod tests {
         engine.commit_atomic(&vid, &header, &ciphertext).unwrap();
 
         let (env, loaded_header, loaded_dek, mut vault) =
-            unlock_vault(&engine, Some(password.clone()), None).unwrap();
+            ops::unlock_vault(&engine, Some(password.clone()), None).unwrap();
         assert_eq!(env.vault_id, vid);
         assert_eq!(loaded_header.generation, header.generation);
         assert_eq!(loaded_dek.as_bytes(), dek.as_bytes());
 
-        let mut proj = Project::new("demo-app", None, 101).unwrap();
-        proj.set_variable(
+        ops::upsert_variable_with_category(
+            &mut vault,
+            "demo-app",
             "development",
             "API_KEY",
             SecretString::from("secret-123"),
-            true,
-            None,
+            (true, None),
             101,
         )
         .unwrap();
-        vault.add_project(proj).unwrap();
 
         let updated_ct =
             Lifecycle::seal_payload_v2(&mut header, &vid, &loaded_dek, &vault, 102).unwrap();
         engine.commit_atomic(&vid, &header, &updated_ct).unwrap();
 
-        let (_, _, _, reopened) = unlock_vault(&engine, Some(password), None).unwrap();
-        let vars = reopened
-            .get_project_by_name("demo-app")
-            .unwrap()
-            .get_environment_variables("development")
-            .unwrap();
-        assert_eq!(vars.len(), 1);
-        assert_eq!(vars[0].key, "API_KEY");
-        assert_eq!(vars[0].value.expose_secret(), "secret-123");
+        let (_, _, _, reopened) = ops::unlock_vault(&engine, Some(password), None).unwrap();
+        let exported = ops::export_env_string(&reopened, "demo-app", "development").unwrap();
+        assert!(exported.contains("API_KEY=secret-123"));
+
+        let out_file = dir.path().join(".env.out");
+        ops::write_private_export_file(&out_file, &exported).unwrap();
+        assert!(ops::write_private_export_file(&out_file, &exported).is_err());
     }
 }

@@ -141,7 +141,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-white">
-      {/* Top action bar: Project header & Env Tabs */}
       <div className="p-5 border-b border-slate-200 bg-white flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -184,7 +183,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
           />
         </div>
 
-        {/* Environment tabs & Search row */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <KeeprButtonGroup
             ariaLabel="Project environments"
@@ -192,7 +190,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
             items={project.environments.map(getEnvMeta)}
           />
 
-          {/* Search & Category Filter */}
           <div className="flex items-center gap-2">
             {categories.length > 0 && (
               <select
@@ -223,7 +220,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
         </div>
       </div>
 
-      {/* Secret list table */}
       <div className="flex-1 overflow-y-auto p-5">
         {filteredSecrets.length === 0 ? (
           <div className="flex items-center justify-center py-8">
@@ -262,7 +258,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
                       key={s.id}
                       className="hover:bg-slate-50/70 transition-colors group"
                     >
-                      {/* Key */}
                       <td className="py-3.5 px-5 font-mono font-semibold text-slate-900">
                         <div className="flex items-center gap-2">
                           <span>{s.key}</span>
@@ -274,7 +269,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
                         </div>
                       </td>
 
-                      {/* Value (masked or revealed) */}
                       <td className="py-3.5 px-5 font-mono">
                         <span
                           className={`block max-w-md truncate ${
@@ -287,7 +281,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
                         </span>
                       </td>
 
-                      {/* Category */}
                       <td className="py-3.5 px-5">
                         {s.category ? (
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
@@ -299,7 +292,6 @@ export const SecretTable: React.FC<SecretTableProps> = ({
                         )}
                       </td>
 
-                      {/* Actions */}
                       <td className="py-3.5 px-5 text-right">
                         <div className="flex items-center justify-end">
                           <KeeprButtonGroup

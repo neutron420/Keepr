@@ -24,12 +24,10 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
   const [keyFilePath, setKeyFilePath] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Recovery code generated from setup
   const [recoveryCode, setRecoveryCode] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Password strength calculations
   const hasMinLength = password.length >= 12;
   const hasLower = /[a-z]/.test(password);
   const hasUpper = /[A-Z]/.test(password);
@@ -94,7 +92,6 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
   return (
     <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-6 select-none">
       <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200/90 shadow-2xl shadow-slate-200/70 overflow-hidden flex flex-col">
-        {/* Header */}
         <div className="p-6 border-b border-slate-100 bg-white flex items-center gap-3">
           <div className="w-12 h-12 rounded-xl overflow-hidden shadow-md shadow-amber-500/10 shrink-0 flex items-center justify-center bg-transparent">
             <img src="/logo.png" alt="Keepr Logo" className="w-full h-full object-cover" />
@@ -124,7 +121,6 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
           </div>
         )}
 
-        {/* Step Indicator */}
         <div className="px-6 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-xs font-medium text-slate-400">
           <span className={step === 1 ? "text-slate-900 font-semibold" : ""}>
             1. Master Password
@@ -135,7 +131,6 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
           </span>
         </div>
 
-        {/* Step 1: Master Password */}
         {step === 1 && (
           <form onSubmit={handleStep1Submit} className="p-6 flex flex-col gap-5 text-xs">
             <div className="flex flex-col gap-1.5">
@@ -159,7 +154,6 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
                 </button>
               </div>
 
-              {/* Strength meter bar */}
               <div className="flex gap-1 mt-1">
                 {[1, 2, 3, 4, 5].map((i) => (
                   <div
@@ -177,7 +171,6 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
                 ))}
               </div>
 
-              {/* Requirement checks */}
               <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-500 mt-1">
                 <span className={hasMinLength ? "text-emerald-600 font-medium" : ""}>
                   ✓ 12+ characters
@@ -233,7 +226,6 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
           </form>
         )}
 
-        {/* Step 2: Emergency Recovery Key Confirmation */}
         {step === 2 && (
           <div className="p-6 flex flex-col gap-5 text-xs">
             <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5">
@@ -275,7 +267,6 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
               </button>
             </div>
 
-            {/* Acknowledgment Checkbox */}
             <label className="flex items-start gap-2.5 cursor-pointer text-slate-700 p-3 rounded-xl bg-slate-50 border border-slate-200">
               <input
                 type="checkbox"

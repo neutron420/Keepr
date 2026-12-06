@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use vault_common::{ProjectId, SecretId, SecretString, VaultError, VaultId, VaultResult};
 
-/// In-memory representation of an environment variable.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct EnvironmentVariable {
     pub id: SecretId,
@@ -26,7 +25,6 @@ impl std::fmt::Debug for EnvironmentVariable {
     }
 }
 
-/// A developer project organizing environments (e.g. dev, staging, prod).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
     pub id: ProjectId,
@@ -34,7 +32,6 @@ pub struct Project {
     pub description: Option<String>,
     pub created_at: u64,
     pub updated_at: u64,
-    /// Map of environment name (e.g. "development", "production") to variables.
     pub environments: HashMap<String, Vec<EnvironmentVariable>>,
 }
 
@@ -56,7 +53,6 @@ impl Project {
         })
     }
 
-    /// Add or update a variable in an environment.
     pub fn set_variable(
         &mut self,
         env_name: &str,
@@ -88,7 +84,6 @@ impl Project {
         Ok(())
     }
 
-    /// Remove a variable from an environment.
     pub fn remove_variable(&mut self, env_name: &str, key: &str, now: u64) -> VaultResult<bool> {
         if let Some(vars) = self.environments.get_mut(env_name) {
             let initial_len = vars.len();
@@ -101,13 +96,11 @@ impl Project {
         Ok(false)
     }
 
-    /// Get all variables for a given environment.
     pub fn get_environment_variables(&self, env_name: &str) -> Option<&[EnvironmentVariable]> {
         self.environments.get(env_name).map(|v| v.as_slice())
     }
 }
 
-/// The complete unsealed vault payload data model.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Vault {
     pub id: VaultId,
@@ -152,12 +145,10 @@ impl Vault {
         self.projects.remove(id)
     }
 
-    /// Serialize unsealed vault data model into JSON bytes for payload encryption.
     pub fn to_payload_bytes(&self) -> VaultResult<Vec<u8>> {
         serde_json::to_vec(self).map_err(|e| VaultError::Serialization(e.to_string()))
     }
 
-    /// Deserialize unsealed vault data model from decrypted plaintext bytes.
     pub fn from_payload_bytes(bytes: &[u8]) -> VaultResult<Self> {
         serde_json::from_slice(bytes).map_err(|e| VaultError::Serialization(e.to_string()))
     }
@@ -221,7 +212,6 @@ mod tests {
         assert_eq!(vars[0].key, "API_KEY");
         assert_eq!(vars[0].value.expose_secret(), "secret-val-123");
 
-        // Serialize and deserialize roundtrip
         let payload = vault.to_payload_bytes().unwrap();
         let restored = Vault::from_payload_bytes(&payload).unwrap();
         assert_eq!(restored.id, vault.id);

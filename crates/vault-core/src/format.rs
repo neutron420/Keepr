@@ -10,9 +10,8 @@ pub const CURRENT_FORMAT_VERSION: u16 = 2;
 pub const ENVELOPE_HEADER_SIZE: usize = 32;
 
 pub const MIN_HEADER_LEN: usize = 32;
-pub const MAX_HEADER_LEN: usize = 65536; // 64 KiB bound
+pub const MAX_HEADER_LEN: usize = 65536;
 
-/// Binary envelope metadata fixed 32-byte header.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnvelopeHeader {
     pub format_version: u16,
@@ -20,20 +19,18 @@ pub struct EnvelopeHeader {
     pub vault_id: VaultId,
 }
 
-/// Wrapping slot containing AEAD nonce and wrapped DEK ciphertext + Poly1305 tag.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WrappingSlot {
-    pub algorithm: u8, // 1 = XChaCha20-Poly1305
+    pub algorithm: u8,
     #[serde(with = "serde_nonce")]
     pub nonce: [u8; 24],
     pub ciphertext: Vec<u8>,
 }
 
-/// Hardware-bound optional Windows Hello DEK wrapping slot (Format v2+).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowsHelloSlot {
-    pub version: u16, // 1
-    pub provider: u8, // 1 = WinRT KeyCredentialManager (Microsoft Passport KSP)
+    pub version: u16,
+    pub provider: u8,
     #[serde(with = "serde_bytes_16")]
     pub slot_id: [u8; 16],
     #[serde(with = "serde_bytes_32")]
@@ -49,7 +46,6 @@ pub struct WindowsHelloSlot {
 }
 
 impl WindowsHelloSlot {
-    /// Deterministic Windows KeyCredential container name bound to vault ID and slot ID.
     pub fn credential_name(&self, vault_id: &VaultId) -> String {
         let mut hex = String::with_capacity(self.slot_id.len() * 2);
         for b in &self.slot_id {
@@ -146,7 +142,6 @@ mod serde_byte_vec {
     }
 }
 
-/// CBOR-encoded authenticated metadata header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VaultHeader {
     pub schema_version: u32,
@@ -164,7 +159,6 @@ pub struct VaultHeader {
 }
 
 impl VaultHeader {
-    /// Compute SHA-256 digest of deterministic CBOR serialization.
     pub fn compute_header_hash(&self) -> VaultResult<[u8; 32]> {
         let serialized = self.to_cbor_bytes()?;
         let mut hasher = Sha256::new();
@@ -175,8 +169,6 @@ impl VaultHeader {
         Ok(hash)
     }
 
-    /// Compute the version-matched payload AAD for AEAD encryption/decryption.
-    /// Format v2 binds the SHA-256 hash of the entire CBOR header.
     pub fn payload_aad(&self, vault_id: &VaultId, format_version: u16) -> VaultResult<Vec<u8>> {
         match format_version {
             1 => Ok(vault_crypto::payload_aad(
@@ -202,14 +194,12 @@ impl VaultHeader {
         }
     }
 
-    /// Serialize header to CBOR bytes.
     pub fn to_cbor_bytes(&self) -> VaultResult<Vec<u8>> {
         let mut buf = Vec::new();
         into_writer(self, &mut buf).map_err(|e| VaultError::Serialization(e.to_string()))?;
         Ok(buf)
     }
 
-    /// Deserialize header from CBOR bytes with bound checking.
     pub fn from_cbor_bytes(bytes: &[u8]) -> VaultResult<Self> {
         if !(MIN_HEADER_LEN..=MAX_HEADER_LEN).contains(&bytes.len()) {
             return Err(VaultError::InvalidHeader(format!(
@@ -230,7 +220,6 @@ impl VaultHeader {
     }
 }
 
-/// Serialize the vault file with an explicit envelope format version.
 pub fn serialize_vault_file_with_version(
     format_version: u16,
     vault_id: &VaultId,
@@ -261,25 +250,21 @@ pub fn serialize_vault_file_with_version(
     let total_len = ENVELOPE_HEADER_SIZE + cbor_bytes.len() + payload_ciphertext.len();
     let mut out = Vec::with_capacity(total_len);
 
-    // 1. Fixed 32-byte Envelope
-    out.extend_from_slice(ENVELOPE_MAGIC); // 4 bytes: 'DEVV'
-    out.extend_from_slice(&format_version.to_le_bytes()); // 2 bytes
-    out.extend_from_slice(&(cbor_bytes.len() as u32).to_le_bytes()); // 4 bytes
-    out.extend_from_slice(vault_id.as_bytes()); // 16 bytes
-    out.extend_from_slice(&[0u8; 6]); // 6 bytes reserved
+    out.extend_from_slice(ENVELOPE_MAGIC);
+    out.extend_from_slice(&format_version.to_le_bytes());
+    out.extend_from_slice(&(cbor_bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(vault_id.as_bytes());
+    out.extend_from_slice(&[0u8; 6]);
 
     assert_eq!(out.len(), ENVELOPE_HEADER_SIZE);
 
-    // 2. CBOR Header
     out.extend_from_slice(&cbor_bytes);
 
-    // 3. Payload Ciphertext
     out.extend_from_slice(payload_ciphertext);
 
     Ok(out)
 }
 
-/// Serialize the entire vault file using the current format version (`2`).
 pub fn serialize_vault_file(
     vault_id: &VaultId,
     header: &VaultHeader,
@@ -288,7 +273,6 @@ pub fn serialize_vault_file(
     serialize_vault_file_with_version(CURRENT_FORMAT_VERSION, vault_id, header, payload_ciphertext)
 }
 
-/// Parse and validate raw vault file bytes into envelope header, CBOR header, and payload ciphertext.
 pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader, Vec<u8>)> {
     if data.len() < ENVELOPE_HEADER_SIZE {
         return Err(VaultError::Corrupted(
@@ -296,14 +280,12 @@ pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader
         ));
     }
 
-    // 1. Validate magic
     if &data[0..4] != ENVELOPE_MAGIC {
         return Err(VaultError::Corrupted(
             "Invalid file magic: expected 'DEVV'".into(),
         ));
     }
 
-    // 2. Format version
     let version = u16::from_le_bytes(
         data[4..6]
             .try_into()
@@ -316,7 +298,6 @@ pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader
         )));
     }
 
-    // 3. Header length
     let header_len = u32::from_le_bytes(
         data[6..10]
             .try_into()
@@ -330,7 +311,6 @@ pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader
         )));
     }
 
-    // 4. Vault ID
     let mut vid_bytes = [0u8; 16];
     vid_bytes.copy_from_slice(&data[10..26]);
     let vault_id = VaultId::from_bytes(vid_bytes);
@@ -347,7 +327,6 @@ pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader
         ));
     }
 
-    // 5. Parse CBOR Header
     let cbor_bytes = &data[ENVELOPE_HEADER_SIZE..ENVELOPE_HEADER_SIZE + header_len];
     let header = VaultHeader::from_cbor_bytes(cbor_bytes)?;
 
@@ -357,10 +336,8 @@ pub fn parse_vault_file(data: &[u8]) -> VaultResult<(EnvelopeHeader, VaultHeader
         ));
     }
 
-    // 6. Extract payload ciphertext
     let payload = data[ENVELOPE_HEADER_SIZE + header_len..].to_vec();
 
-    // Verify payload length matches header declaration (payload_len + 16-byte Poly1305 tag)
     if (payload.len() as u64) != header.payload_len + 16 {
         return Err(VaultError::Corrupted(format!(
             "Payload ciphertext size {} does not match header declaration {}",
@@ -401,11 +378,11 @@ mod tests {
                 ciphertext: vec![0u8; 48],
             },
             payload_nonce: [4u8; 24],
-            payload_len: 32, // 32 bytes plaintext + 16 bytes tag = 48 bytes ciphertext
+            payload_len: 32,
             windows_hello_slot: None,
         };
 
-        let fake_ciphertext = vec![0xEEu8; 48]; // 32 + 16 tag
+        let fake_ciphertext = vec![0xEEu8; 48];
         let serialized = serialize_vault_file(&vid, &header, &fake_ciphertext).unwrap();
 
         let (env, parsed_header, parsed_payload) = parse_vault_file(&serialized).unwrap();
@@ -414,7 +391,6 @@ mod tests {
         assert_eq!(parsed_header.generation, 1);
         assert_eq!(parsed_payload, fake_ciphertext);
 
-        // Tampering with magic must be detected
         let mut bad_magic = serialized.clone();
         bad_magic[0] = b'X';
         assert!(parse_vault_file(&bad_magic).is_err());

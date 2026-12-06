@@ -67,23 +67,65 @@ fn parent_hwnd_for_app(app: &AppHandle) -> Option<isize> {
     }
 }
 
-/// Other processes can update this vault while the desktop session is open.
-/// Callers hold the file's writer lock through the subsequent commit.
+fn reload_from_disk_inner(
+    storage: &StorageEngine,
+    session: &mut vault_session::SessionManager,
+    last_nonce: &mut Option<[u8; 24]>,
+    force_decrypt: bool,
+) -> VaultResult<(vault_core::format::EnvelopeHeader, VaultHeader)> {
+    let (env, header, ciphertext) = storage.load()?;
+    if force_decrypt || *last_nonce != Some(header.payload_nonce) {
+        let aad = header.payload_aad(&env.vault_id, env.format_version)?;
+        let plaintext = Zeroizing::new(vault_crypto::decrypt_payload(
+            session.dek()?,
+            &header.payload_nonce,
+            &ciphertext,
+            &aad,
+        )?);
+        let latest = Vault::from_payload_bytes(&plaintext)?;
+        if latest.id != session.vault()?.id || latest.id != env.vault_id {
+            return Err(VaultError::Storage(
+                "Vault changed. Lock and reopen it before editing.".into(),
+            ));
+        }
+        *session.vault_mut()? = latest;
+        *last_nonce = Some(header.payload_nonce);
+    }
+    Ok((env, header))
+}
+
+fn sync_session_if_disk_changed(
+    storage: &StorageEngine,
+    session: &mut vault_session::SessionManager,
+    last_nonce: &mut Option<[u8; 24]>,
+) -> VaultResult<()> {
+    if !session.is_unlocked() {
+        *last_nonce = None;
+        return Err(VaultError::SessionLocked);
+    }
+    let _ = reload_from_disk_inner(storage, session, last_nonce, false)?;
+    Ok(())
+}
+
 fn reload_for_edit(
     storage: &StorageEngine,
     session: &mut vault_session::SessionManager,
 ) -> VaultResult<(vault_core::format::EnvelopeHeader, VaultHeader)> {
-    let (env, header, ciphertext) = storage.load()?;
-    let aad = header.payload_aad(&env.vault_id, env.format_version)?;
-    let plaintext = Zeroizing::new(vault_crypto::decrypt_payload(
-        session.dek()?, &header.payload_nonce, &ciphertext, &aad,
-    )?);
-    let latest = Vault::from_payload_bytes(&plaintext)?;
-    if latest.id != session.vault()?.id || latest.id != env.vault_id {
-        return Err(VaultError::Storage("Vault changed. Lock and reopen it before editing.".into()));
-    }
-    *session.vault_mut()? = latest;
-    Ok((env, header))
+    let mut unused_nonce = None;
+    reload_from_disk_inner(storage, session, &mut unused_nonce, true)
+}
+
+fn with_synced_vault<F, R>(state: &AppState, op: F) -> Result<R, String>
+where
+    F: FnOnce(&Vault) -> Result<R, String>,
+{
+    let storage = state.storage.lock();
+    let mut session = state.session.lock();
+    let mut last_nonce = state.last_payload_nonce.lock();
+    sync_session_if_disk_changed(&storage, &mut session, &mut last_nonce)
+        .map_err(|e| e.to_string())?;
+    let vault = session.vault().map_err(|e| e.to_string())?;
+    op(vault)
 }
 
 fn commit_active_vault(
@@ -238,6 +280,12 @@ pub fn get_vault_status(state: State<'_, AppState>) -> Result<VaultStatusDto, St
     let load_res = storage.load();
     match load_res {
         Ok((env, header, _)) => {
+            if is_unlocked {
+                let mut last_nonce = state.last_payload_nonce.lock();
+                let _ = sync_session_if_disk_changed(&storage, &mut session, &mut last_nonce);
+            } else {
+                *state.last_payload_nonce.lock() = None;
+            }
             let remaining = if is_unlocked {
                 session.remaining_idle_secs()
             } else {
@@ -339,6 +387,7 @@ pub fn setup_vault(
                 session.lock();
                 return Err(error.to_string());
             }
+            *state.last_payload_nonce.lock() = Some(header.payload_nonce);
 
             Ok(SetupResultDto {
                 vault_id: vid.to_string(),
@@ -379,6 +428,7 @@ pub fn unlock_vault(
                     .map_err(|e| format!("Recovery unlock failed: {}", e))?;
 
                     session.unlock(env.vault_id, dek, vault).map_err(|e| e.to_string())?;
+                    *state.last_payload_nonce.lock() = Some(header.payload_nonce);
                     return Ok(());
                 }
             }
@@ -399,6 +449,7 @@ pub fn unlock_vault(
             .map_err(|_| "Invalid password or credentials".to_string())?;
 
             session.unlock(env.vault_id, dek, vault).map_err(|e| e.to_string())?;
+            *state.last_payload_nonce.lock() = Some(header.payload_nonce);
             Ok(())
         })();
 
@@ -435,6 +486,7 @@ pub async fn unlock_with_windows_hello(
         let provider = Arc::clone(&state.hello_provider);
         let vault_id = env.vault_id;
         let format_version = env.format_version;
+        let loaded_nonce = header.payload_nonce;
 
         let (dek, vault) = tauri::async_runtime::spawn_blocking(move || {
             Lifecycle::unlock_with_windows_hello(
@@ -452,6 +504,7 @@ pub async fn unlock_with_windows_hello(
 
         let mut session = state.session.lock();
         session.unlock(vault_id, dek, vault).map_err(|e| e.to_string())?;
+        *state.last_payload_nonce.lock() = Some(loaded_nonce);
         Ok(())
     })
     .await;
@@ -469,7 +522,6 @@ pub async fn enable_windows_hello(
 ) -> Result<(), String> {
     require_unlocked(&state)?;
 
-    // Snapshot vault state under locks and re-verify Master Password before triggering OS prompt.
     let verified = (|| -> Result<(VaultId, VaultHeader, DataEncryptionKey, Vault), String> {
         let storage = state.storage.lock();
         let (env, header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
@@ -522,7 +574,6 @@ pub async fn enable_windows_hello(
     let enrolled_slot = new_wh_slot.ok_or_else(|| "Enrollment produced empty slot".to_string())?;
     let new_cred_name = enrolled_slot.credential_name(&vault_id);
 
-    // Re-acquire locks cleanly to bind the enrolled slot onto the latest vault header & payload.
     let commit_res = (|| -> Result<(), String> {
         let storage = state.storage.lock();
         let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
@@ -609,6 +660,7 @@ pub fn lock_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(), Stri
     {
         let mut session = state.session.lock();
         session.lock();
+        *state.last_payload_nonce.lock() = None;
     }
     let _ = app.emit("vault://locked", "manual");
     Ok(())
@@ -617,37 +669,36 @@ pub fn lock_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(), Stri
 #[tauri::command]
 pub fn get_projects(state: State<'_, AppState>) -> Result<Vec<ProjectDto>, String> {
     timed(&state, || {
-        let mut session = state.session.lock();
-        let vault = session.vault().map_err(|e| e.to_string())?;
+        with_synced_vault(&state, |vault| {
+            let mut projects: Vec<ProjectDto> = vault
+                .projects
+                .values()
+                .map(|p| {
+                    let mut env_names: Vec<String> = p.environments.keys().cloned().collect();
+                    env_names.sort();
+                    let mut env_counts = BTreeMap::new();
+                    for name in &env_names {
+                        let count = p.environments.get(name).map(|v| v.len()).unwrap_or(0);
+                        env_counts.insert(name.clone(), count);
+                    }
+                    let total_secrets: usize = p.environments.values().map(|v| v.len()).sum();
 
-        let mut projects: Vec<ProjectDto> = vault
-            .projects
-            .values()
-            .map(|p| {
-                let mut env_names: Vec<String> = p.environments.keys().cloned().collect();
-                env_names.sort();
-                let mut env_counts = BTreeMap::new();
-                for name in &env_names {
-                    let count = p.environments.get(name).map(|v| v.len()).unwrap_or(0);
-                    env_counts.insert(name.clone(), count);
-                }
-                let total_secrets: usize = p.environments.values().map(|v| v.len()).sum();
+                    ProjectDto {
+                        id: p.id.to_string(),
+                        name: p.name.clone(),
+                        description: p.description.clone(),
+                        created_at: p.created_at,
+                        updated_at: p.updated_at,
+                        environments: env_names,
+                        env_counts,
+                        secret_count: total_secrets,
+                    }
+                })
+                .collect();
 
-                ProjectDto {
-                    id: p.id.to_string(),
-                    name: p.name.clone(),
-                    description: p.description.clone(),
-                    created_at: p.created_at,
-                    updated_at: p.updated_at,
-                    environments: env_names,
-                    env_counts,
-                    secret_count: total_secrets,
-                }
-            })
-            .collect();
-
-        projects.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        Ok(projects)
+            projects.sort_by_key(|a| a.name.to_lowercase());
+            Ok(projects)
+        })
     })
 }
 
@@ -720,40 +771,39 @@ pub fn get_secrets(
     env_name: String,
 ) -> Result<Vec<SecretSummaryDto>, String> {
     timed(&state, || {
-        let mut session = state.session.lock();
-        let vault = session.vault().map_err(|e| e.to_string())?;
+        with_synced_vault(&state, |vault| {
+            let project = vault
+                .get_project_by_name(&project_name)
+                .ok_or_else(|| format!("Project '{}' not found", project_name))?;
 
-        let project = vault
-            .get_project_by_name(&project_name)
-            .ok_or_else(|| format!("Project '{}' not found", project_name))?;
+            let vars = project
+                .get_environment_variables(&env_name)
+                .unwrap_or(&[]);
 
-        let vars = project
-            .get_environment_variables(&env_name)
-            .unwrap_or(&[]);
+            let summaries: Vec<SecretSummaryDto> = vars
+                .iter()
+                .map(|v| {
+                    let raw_len = v.value.expose_secret().len();
+                    let masked = if v.is_secret {
+                        "••••••••••••".to_string()
+                    } else {
+                        v.value.expose_secret().to_string()
+                    };
 
-        let summaries: Vec<SecretSummaryDto> = vars
-            .iter()
-            .map(|v| {
-                let raw_len = v.value.expose_secret().len();
-                let masked = if v.is_secret {
-                    "••••••••••••".to_string()
-                } else {
-                    v.value.expose_secret().to_string()
-                };
+                    SecretSummaryDto {
+                        id: v.id.to_string(),
+                        key: v.key.clone(),
+                        is_secret: v.is_secret,
+                        category: v.category.clone(),
+                        updated_at: v.updated_at,
+                        masked_value: masked,
+                        raw_length: raw_len,
+                    }
+                })
+                .collect();
 
-                SecretSummaryDto {
-                    id: v.id.to_string(),
-                    key: v.key.clone(),
-                    is_secret: v.is_secret,
-                    category: v.category.clone(),
-                    updated_at: v.updated_at,
-                    masked_value: masked,
-                    raw_length: raw_len,
-                }
-            })
-            .collect();
-
-        Ok(summaries)
+            Ok(summaries)
+        })
     })
 }
 
@@ -765,23 +815,22 @@ pub fn reveal_secret(
     key: String,
 ) -> Result<String, String> {
     timed(&state, || {
-        let mut session = state.session.lock();
-        let vault = session.vault().map_err(|e| e.to_string())?;
+        with_synced_vault(&state, |vault| {
+            let project = vault
+                .get_project_by_name(&project_name)
+                .ok_or_else(|| format!("Project '{}' not found", project_name))?;
 
-        let project = vault
-            .get_project_by_name(&project_name)
-            .ok_or_else(|| format!("Project '{}' not found", project_name))?;
+            let vars = project
+                .get_environment_variables(&env_name)
+                .unwrap_or(&[]);
 
-        let vars = project
-            .get_environment_variables(&env_name)
-            .unwrap_or(&[]);
+            let v = vars
+                .iter()
+                .find(|item| item.key == key)
+                .ok_or_else(|| format!("Secret key '{}' not found", key))?;
 
-        let v = vars
-            .iter()
-            .find(|item| item.key == key)
-            .ok_or_else(|| format!("Secret key '{}' not found", key))?;
-
-        Ok(v.value.expose_secret().to_string())
+            Ok(v.value.expose_secret().to_string())
+        })
     })
 }
 
@@ -930,24 +979,23 @@ pub fn export_env(
     env_name: String,
 ) -> Result<String, String> {
     timed(&state, || {
-        let mut session = state.session.lock();
-        let vault = session.vault().map_err(|e| e.to_string())?;
+        with_synced_vault(&state, |vault| {
+            let project = vault
+                .get_project_by_name(&project_name)
+                .ok_or_else(|| format!("Project '{}' not found", project_name))?;
 
-        let project = vault
-            .get_project_by_name(&project_name)
-            .ok_or_else(|| format!("Project '{}' not found", project_name))?;
+            let vars = project
+                .get_environment_variables(&env_name)
+                .unwrap_or(&[]);
 
-        let vars = project
-            .get_environment_variables(&env_name)
-            .unwrap_or(&[]);
+            let list: Vec<(String, SecretString)> = vars
+                .iter()
+                .map(|v| (v.key.clone(), v.value.clone()))
+                .collect();
 
-        let list: Vec<(String, SecretString)> = vars
-            .iter()
-            .map(|v| (v.key.clone(), v.value.clone()))
-            .collect();
-
-        let serialized = EnvParser::serialize(&list);
-        Ok(serialized)
+            let serialized = EnvParser::serialize(&list);
+            Ok(serialized)
+        })
     })
 }
 
@@ -976,7 +1024,6 @@ pub fn change_master_password(
             _ => old_kf.clone(),
         };
 
-        // Verify old password & decrypt current vault payload cleanly
         let (current_dek, current_vault) = Lifecycle::unlock_with_password(
             &header,
             &env.vault_id,
@@ -1167,9 +1214,11 @@ pub fn get_dashboard_metrics(state: State<'_, AppState>) -> Result<DashboardMetr
         Ok((_, header, _)) => (header.created_at, header.generation),
         Err(_) => (now_epoch_secs(), 0),
     };
-    drop(storage);
 
     let mut session = state.session.lock();
+    let mut last_nonce = state.last_payload_nonce.lock();
+    sync_session_if_disk_changed(&storage, &mut session, &mut last_nonce)
+        .map_err(|e| e.to_string())?;
     let vault = session.vault().map_err(|e| e.to_string())?;
 
     let project_count = vault.projects.len();
@@ -1306,5 +1355,46 @@ mod tests {
         ).unwrap();
         assert!(reopened.get_project_by_name("cli").is_some());
         assert!(reopened.get_project_by_name("desktop").is_some());
+    }
+
+    #[test]
+    fn desktop_reads_see_external_cli_write_without_reunlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = StorageEngine::new(dir.path().join("sync.devvault"));
+        let cli_storage = StorageEngine::new(storage.vault_path());
+        let (id, mut header, dek, _, ciphertext) =
+            Lifecycle::initialize_vault("disposable-test", None, 10).unwrap();
+        storage.commit_atomic(&id, &header, &ciphertext).unwrap();
+
+        let mut session = vault_session::SessionManager::default();
+        session.unlock(id, dek.clone(), Vault::new(id)).unwrap();
+        let mut last_nonce = Some(header.payload_nonce);
+
+        {
+            let _writer = cli_storage.lock_writer().unwrap();
+            let mut cli_vault = Vault::new(id);
+            let mut proj = Project::new("from-cli", None, 20).unwrap();
+            proj.set_variable(
+                "development",
+                "CLI_SECRET",
+                SecretString::from("val-99"),
+                true,
+                None,
+                20,
+            )
+            .unwrap();
+            cli_vault.add_project(proj).unwrap();
+            commit_active_vault(&cli_storage, &id, &mut header, &dek, &cli_vault, 20).unwrap();
+        }
+
+        sync_session_if_disk_changed(&storage, &mut session, &mut last_nonce).unwrap();
+        let synced = session.vault().unwrap();
+        let vars = synced
+            .get_project_by_name("from-cli")
+            .unwrap()
+            .get_environment_variables("development")
+            .unwrap();
+        assert_eq!(vars[0].key, "CLI_SECRET");
+        assert_eq!(vars[0].value.expose_secret(), "val-99");
     }
 }

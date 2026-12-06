@@ -2,41 +2,30 @@ use serde::{de::Visitor, Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-/// A memory-safe string container for sensitive text (passwords, secret values).
-///
-/// Implements `ZeroizeOnDrop` so underlying byte buffers are securely cleared
-/// when dropped.
-/// `Debug` and `Display` are intentionally redacted to `[REDACTED]` to prevent
-/// inadvertent leaking into logs, terminal output, or error messages.
 #[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct SecretString {
     inner: String,
 }
 
 impl SecretString {
-    /// Create a new secret string from an owned String.
     pub fn new(val: String) -> Self {
         Self { inner: val }
     }
 
-    /// Create from a string slice.
     pub fn from_slice(val: &str) -> Self {
         Self {
             inner: val.to_string(),
         }
     }
 
-    /// Expose the plaintext string slice for strictly authorized operations.
     pub fn expose_secret(&self) -> &str {
         &self.inner
     }
 
-    /// Returns length in bytes.
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
-    /// Checks if the secret string is empty.
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }

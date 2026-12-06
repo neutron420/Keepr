@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use uuid::Uuid;
 
-/// Unique identifier for a Vault container.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct VaultId(pub Uuid);
 
@@ -32,7 +31,6 @@ impl fmt::Display for VaultId {
     }
 }
 
-/// Unique identifier for a Project within a Vault.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProjectId(pub Uuid);
 
@@ -62,7 +60,6 @@ impl fmt::Display for ProjectId {
     }
 }
 
-/// Unique identifier for a Secret within a Project.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SecretId(pub Uuid);
 

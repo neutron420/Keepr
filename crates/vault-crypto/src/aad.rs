@@ -1,7 +1,6 @@
 use sha2::{Digest, Sha256};
 use vault_common::VaultId;
 
-/// Domain-separated AAD for Password Wrapping Slot.
 pub fn password_wrap_aad(vault_id: &VaultId, format_version: u16, generation: u64) -> Vec<u8> {
     let mut aad = Vec::with_capacity(24 + 16 + 2 + 8);
     aad.extend_from_slice(b"devvault:aad:wrap:pwd:v1");
@@ -11,7 +10,6 @@ pub fn password_wrap_aad(vault_id: &VaultId, format_version: u16, generation: u6
     aad
 }
 
-/// Domain-separated AAD for Emergency Recovery Wrapping Slot.
 pub fn recovery_wrap_aad(vault_id: &VaultId, format_version: u16, generation: u64) -> Vec<u8> {
     let mut aad = Vec::with_capacity(24 + 16 + 2 + 8);
     aad.extend_from_slice(b"devvault:aad:wrap:rec:v1");
@@ -21,7 +19,6 @@ pub fn recovery_wrap_aad(vault_id: &VaultId, format_version: u16, generation: u6
     aad
 }
 
-/// Deterministic challenge bytes signed by Windows Hello KeyCredentialManager (RSASSA-PKCS1-v1_5 SHA-256).
 pub fn windows_hello_challenge(
     vault_id: &VaultId,
     slot_id: &[u8; 16],
@@ -38,7 +35,6 @@ pub fn windows_hello_challenge(
     out
 }
 
-/// Domain-separated AAD for Windows Hello DEK Wrapping Slot.
 pub fn windows_hello_wrap_aad(
     vault_id: &VaultId,
     format_version: u16,
@@ -56,7 +52,6 @@ pub fn windows_hello_wrap_aad(
     aad
 }
 
-/// Domain-separated AAD for Format v1 Payload Ciphertext (backward read compatibility).
 pub fn payload_aad(
     vault_id: &VaultId,
     format_version: u16,
@@ -72,8 +67,6 @@ pub fn payload_aad(
     aad
 }
 
-/// Domain-separated AAD for Format v2 Payload Ciphertext.
-/// Binds Vault ID, format version, schema version, generation counter, and SHA-256 of raw CBOR header.
 pub fn payload_aad_v2(
     vault_id: &VaultId,
     format_version: u16,

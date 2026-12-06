@@ -20,7 +20,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
   onOpenBackup,
 }) => {
-  const [timeLeft, setTimeLeft] = useState<number>(900); // 15 mins default
+  const [timeLeft, setTimeLeft] = useState<number>(900);
 
   useEffect(() => {
     const timer = setInterval(() => {

@@ -1,8 +1,3 @@
-//! # vault-crypto
-//!
-//! Cryptographic engine: Argon2id KDF, XChaCha20-Poly1305 AEAD,
-//! typed zeroizing keys, recovery codes, and domain-separated AADs.
-
 #![forbid(unsafe_code)]
 
 pub mod aad;

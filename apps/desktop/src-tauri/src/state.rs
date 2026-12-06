@@ -34,13 +34,14 @@ pub struct AppState {
     pub vault_path: PathBuf,
     pub latency_samples: Arc<Mutex<Vec<u64>>>,
     pub latency_history: Arc<Mutex<Vec<LatencySnapshot>>>,
+    pub last_payload_nonce: Mutex<Option<[u8; 24]>>,
 }
 
 impl AppState {
     pub fn new() -> Self {
         let vault_path = resolve_vault_path();
         let storage = StorageEngine::new(&vault_path);
-        let session = SessionManager::new(Duration::from_secs(900)); // 15 minute auto-lock default
+        let session = SessionManager::new(Duration::from_secs(900));
 
         Self {
             storage: Arc::new(Mutex::new(storage)),
@@ -49,6 +50,7 @@ impl AppState {
             vault_path,
             latency_samples: Arc::new(Mutex::new(Vec::new())),
             latency_history: Arc::new(Mutex::new(Vec::new())),
+            last_payload_nonce: Mutex::new(None),
         }
     }
 

@@ -26,7 +26,6 @@ export const App: React.FC = () => {
   const [secrets, setSecrets] = useState<SecretSummary[]>([]);
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
 
-  // Modals
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false);
   const [isSecretModalOpen, setIsSecretModalOpen] = useState(false);
   const [editingSecret, setEditingSecret] = useState<SecretSummary | null>(null);
@@ -105,24 +104,35 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Initial load
   useEffect(() => {
     refreshStatus();
   }, [refreshStatus]);
 
-  // When vault is unlocked, load projects and live telemetry metrics
   useEffect(() => {
     if (status?.is_unlocked) {
       loadProjects().then(() => loadMetrics());
     }
   }, [status?.is_unlocked, loadProjects, loadMetrics]);
 
-  // When selected project or active env changes, load secrets and refresh latency telemetry
   useEffect(() => {
     if (status?.is_unlocked && selectedProject) {
       loadSecrets().then(() => loadMetrics());
     }
   }, [status?.is_unlocked, selectedProject, activeEnv, loadSecrets, loadMetrics]);
+
+  useEffect(() => {
+    const handleFocus = () => {
+      refreshStatus().then((s) => {
+        if (s?.is_unlocked) {
+          loadProjects();
+          loadSecrets();
+          loadMetrics();
+        }
+      });
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [refreshStatus, loadProjects, loadSecrets, loadMetrics]);
 
   const handleLock = useCallback(async () => {
     try {
@@ -135,7 +145,6 @@ export const App: React.FC = () => {
     }
   }, [clearClientVaultState, refreshStatus]);
 
-  // Listen for backend OS lock, sleep, or idle-timeout events and wipe React memory immediately
   useEffect(() => {
     if (!isTauriEnvironment()) return;
     let unlisten: (() => void) | undefined;
@@ -157,7 +166,6 @@ export const App: React.FC = () => {
     };
   }, [clearClientVaultState, refreshStatus]);
 
-  // Keyboard shortcut Ctrl+L / Cmd+L to lock vault
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
@@ -261,7 +269,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // Render loading screen
   if (loading) {
     return (
       <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center">
@@ -275,7 +282,6 @@ export const App: React.FC = () => {
     );
   }
 
-  // 1. Onboarding -> 2. Auth Screen (Create Account / Sign in over ShaderBackground)
   if (!status || !status.exists || !status.is_unlocked) {
     if (showOnboarding) {
       return (
@@ -295,7 +301,6 @@ export const App: React.FC = () => {
     );
   }
 
-  // 3. Vault is unlocked -> Main Workspace
   return (
     <div className="h-screen w-screen overflow-hidden bg-sidebar text-foreground">
       <DashboardShell
@@ -334,7 +339,6 @@ export const App: React.FC = () => {
         onLock={handleLock}
       />
 
-      {/* Modals */}
       <SecretModal
         isOpen={isSecretModalOpen}
         onClose={() => {

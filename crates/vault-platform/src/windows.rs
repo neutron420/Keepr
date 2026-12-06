@@ -7,7 +7,6 @@ use windows_sys::Win32::Security::*;
 #[cfg(windows)]
 use windows_sys::Win32::System::Memory::{VirtualLock, VirtualUnlock};
 
-/// Reason the operating system signaled the vault to lock immediately.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionLockTrigger {
     SessionLocked,
@@ -16,7 +15,6 @@ pub enum SessionLockTrigger {
     SystemSuspend,
 }
 
-/// Create an empty file and restrict access before returning its write handle.
 pub fn create_private_file(path: &Path) -> VaultResult<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -68,7 +66,6 @@ fn protect_file(file: &std::fs::File) -> VaultResult<()> {
             return Err(std::io::Error::last_os_error().into());
         }
         if flags & 0x8 == 0 {
-            // FILE_PERSISTENT_ACLS
             return Err(VaultError::Platform(
                 "Destination does not support persistent file permissions".into(),
             ));
@@ -115,7 +112,6 @@ fn protect_file(file: &std::fs::File) -> VaultResult<()> {
     }
 }
 
-/// Prevent standard OS screen capture / recording APIs from capturing the given native window handle.
 pub fn exclude_window_from_capture(hwnd_raw: isize) -> VaultResult<()> {
     #[cfg(windows)]
     {
@@ -144,7 +140,6 @@ pub fn exclude_window_from_capture(hwnd_raw: isize) -> VaultResult<()> {
     }
 }
 
-/// Best-effort bring an application window to the foreground prior to launching OS consent UI.
 pub fn bring_window_to_foreground(hwnd_raw: Option<isize>) {
     #[cfg(windows)]
     if let Some(raw) = hwnd_raw.filter(|&v| v != 0) {
@@ -210,8 +205,6 @@ unsafe extern "system" fn session_monitor_wnd_proc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-/// Spawn a background Windows message loop listening for workstation lock, logoff,
-/// remote disconnect, and system suspend events.
 pub fn spawn_session_lock_monitor<F>(on_lock_event: F) -> VaultResult<()>
 where
     F: Fn(SessionLockTrigger) + Send + Sync + 'static,
@@ -258,7 +251,6 @@ where
                     ..Default::default()
                 };
 
-                // Ignore "class already exists" error if spawned twice; CreateWindowExW verifies usability.
                 let _ = RegisterClassW(&wc);
 
                 let hwnd = match CreateWindowExW(
@@ -317,7 +309,6 @@ where
     }
 }
 
-/// RAII wrapper to lock memory buffer in physical RAM using VirtualLock, deterring swapping to disk.
 pub struct LockedMemoryBuffer {
     ptr: *mut u8,
     len: usize,
@@ -344,7 +335,6 @@ impl LockedMemoryBuffer {
 
 impl Drop for LockedMemoryBuffer {
     fn drop(&mut self) {
-        // Zeroize while memory is still locked before unlocking and returning pages to allocator.
         unsafe {
             let slice = std::slice::from_raw_parts_mut(self.ptr, self.len);
             slice.zeroize();

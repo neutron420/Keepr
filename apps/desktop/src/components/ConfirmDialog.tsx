@@ -15,10 +15,6 @@ interface ConfirmDialogProps {
   isSubmitting?: boolean;
 }
 
-/**
- * In-app confirmation modal rendered on the native `<dialog>` top layer,
- * replacing browser `window.confirm()` dialogs that display WebView origin titles.
- */
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   isOpen,
   onClose,

@@ -28,7 +28,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside className="w-64 border-r border-slate-200 bg-slate-50/70 flex flex-col justify-between select-none">
       <div className="p-3.5 flex flex-col gap-3">
-        {/* Search */}
         <div className="relative">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -40,7 +39,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           />
         </div>
 
-        {/* Section Header */}
         <div className="flex items-center justify-between px-1">
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Projects ({projects.length})
@@ -55,7 +53,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* Projects List */}
         <div className="flex flex-col gap-1 overflow-y-auto max-h-[calc(100vh-250px)]">
           {filteredProjects.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
@@ -105,7 +102,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* CLI quicktip & Vault Info */}
       <div className="p-3.5 border-t border-slate-200 bg-white flex flex-col gap-2">
         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5 shadow-sm">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
@@ -113,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>CLI Injection Ready</span>
           </div>
           <code className="text-[10px] text-slate-600 font-mono bg-white p-1.5 rounded-lg border border-slate-200 overflow-x-auto whitespace-pre">
-            {`vault run ${selectedProject?.name || "app"} -- npm dev`}
+            {`vault run ${selectedProject?.name || "app"} -- <command>`}
           </code>
         </div>
 

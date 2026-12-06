@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use vault_common::{VaultError, VaultId, VaultResult};
 
-pub const MIN_MEMORY_KIB: u32 = 32 * 1024; // 32 MiB
-pub const MAX_MEMORY_KIB: u32 = 1024 * 1024; // 1 GiB
-pub const DEFAULT_MEMORY_KIB: u32 = 64 * 1024; // 64 MiB
+pub const MIN_MEMORY_KIB: u32 = 32 * 1024;
+pub const MAX_MEMORY_KIB: u32 = 1024 * 1024;
+pub const DEFAULT_MEMORY_KIB: u32 = 64 * 1024;
 
 pub const MIN_ITERATIONS: u32 = 1;
 pub const MAX_ITERATIONS: u32 = 20;
@@ -18,7 +18,6 @@ pub const MIN_PARALLELISM: u32 = 1;
 pub const MAX_PARALLELISM: u32 = 16;
 pub const DEFAULT_PARALLELISM: u32 = 4;
 
-/// Serialized Argon2id parameters stored in the vault metadata.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct KdfParams {
     pub memory_kib: u32,
@@ -53,7 +52,6 @@ mod serde_salt {
 }
 
 impl KdfParams {
-    /// Create new default Argon2id parameters with a fresh OS CSPRNG salt.
     pub fn new_random() -> Self {
         let mut salt = [0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut salt);
@@ -65,7 +63,6 @@ impl KdfParams {
         }
     }
 
-    /// Strict parameter validation to reject resource exhaustion attacks.
     pub fn validate(&self) -> VaultResult<()> {
         if !(MIN_MEMORY_KIB..=MAX_MEMORY_KIB).contains(&self.memory_kib) {
             return Err(VaultError::InvalidKdfParam(format!(
@@ -95,7 +92,6 @@ impl Default for KdfParams {
     }
 }
 
-/// Derive a 32-byte password key using Argon2id.
 pub fn derive_password_key(password: &[u8], params: &KdfParams) -> VaultResult<DerivedPasswordKey> {
     params.validate()?;
 
@@ -117,8 +113,6 @@ pub fn derive_password_key(password: &[u8], params: &KdfParams) -> VaultResult<D
     Ok(DerivedPasswordKey::from_bytes(output))
 }
 
-/// Combine derived password key and optional key-file bytes using HKDF-SHA256
-/// into the final 32-byte Key Encryption Key (KEK).
 pub fn combine_into_kek(
     password_key: &DerivedPasswordKey,
     key_file_bytes: Option<&[u8]>,
@@ -140,8 +134,6 @@ pub fn combine_into_kek(
     Ok(KeyEncryptionKey::from_bytes(kek))
 }
 
-/// Derive a 32-byte Key Encryption Key (KEK) from a deterministic Windows Hello signature
-/// using HKDF-SHA256 bound to vault_id, slot_id, and random hkdf_salt.
 pub fn derive_windows_hello_kek(
     signature: &[u8],
     hkdf_salt: &[u8; 32],
@@ -174,17 +166,17 @@ mod tests {
         let mut params = KdfParams::new_random();
         assert!(params.validate().is_ok());
 
-        params.memory_kib = 1024; // Too low (< 32MB)
+        params.memory_kib = 1024;
         assert!(params.validate().is_err());
 
-        params.memory_kib = 2 * 1024 * 1024; // Too high (> 1GB)
+        params.memory_kib = 2 * 1024 * 1024;
         assert!(params.validate().is_err());
     }
 
     #[test]
     fn test_derive_and_combine_kek() {
         let params = KdfParams {
-            memory_kib: 32768, // 32MB for quick test
+            memory_kib: 32768,
             iterations: 1,
             parallelism: 1,
             salt: [42u8; 32],

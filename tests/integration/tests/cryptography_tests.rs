@@ -40,7 +40,6 @@ fn test_unlock_with_independent_key_file() {
     let (vid, header, dek, _rec, ciphertext) =
         Lifecycle::initialize_vault(password, Some(&key_file), 1000).unwrap();
 
-    // 1. Success with correct password and correct key file
     let (unlocked_dek, _) = Lifecycle::unlock_with_password(
         &header,
         &vid,
@@ -52,7 +51,6 @@ fn test_unlock_with_independent_key_file() {
     .unwrap();
     assert_eq!(dek.as_bytes(), unlocked_dek.as_bytes());
 
-    // 2. Fails if key file is missing
     assert!(Lifecycle::unlock_with_password(
         &header,
         &vid,
@@ -63,7 +61,6 @@ fn test_unlock_with_independent_key_file() {
     )
     .is_err());
 
-    // 3. Fails if wrong key file is supplied
     let wrong_key_file = [0xAAu8; 32];
     assert!(Lifecycle::unlock_with_password(
         &header,
@@ -101,7 +98,6 @@ fn test_recovery_code_unlock_and_invalid_codes() {
 
     let valid_code = rec_secret.to_formatted_code();
 
-    // 1. Valid recovery code unlocks
     let (unlocked_dek, _) = Lifecycle::unlock_with_recovery(
         &header,
         &vid,
@@ -112,7 +108,6 @@ fn test_recovery_code_unlock_and_invalid_codes() {
     .unwrap();
     assert_eq!(dek.as_bytes(), unlocked_dek.as_bytes());
 
-    // 2. Transposed character / invalid checksum fails
     let mut bad_code = valid_code.clone();
     let last = bad_code.pop().unwrap();
     bad_code.push(if last == 'A' { 'B' } else { 'A' });
@@ -125,7 +120,6 @@ fn test_recovery_code_unlock_and_invalid_codes() {
     )
     .is_err());
 
-    // 3. Different valid recovery code from another vault fails
     let other_secret = RecoverySecret::generate();
     let other_code = other_secret.to_formatted_code();
     assert!(Lifecycle::unlock_with_recovery(
@@ -144,7 +138,6 @@ fn test_ciphertext_tampering_triggers_aead_failure() {
     let (vid, header, _dek, _rec, mut ciphertext) =
         Lifecycle::initialize_vault(password, None, 1000).unwrap();
 
-    // Tamper with one bit of the payload ciphertext
     let len = ciphertext.len();
     ciphertext[len / 2] ^= 0x01;
 
@@ -165,7 +158,6 @@ fn test_aad_tampering_triggers_aead_failure() {
     let (vid, mut header, _dek, _rec, ciphertext) =
         Lifecycle::initialize_vault(password, None, 1000).unwrap();
 
-    // Tamper with generation in the header (which is bound into payload AAD)
     header.generation = 999;
 
     let res = Lifecycle::unlock_with_password(
@@ -185,8 +177,6 @@ fn test_v2_header_hash_tampering_detected_on_metadata_fields() {
     let (vid, mut header, _dek, _rec, ciphertext) =
         Lifecycle::initialize_vault(password, None, 1000).unwrap();
 
-    // In Format v2, tampering with metadata fields like `created_at` (without touching slots/generation)
-    // must fail payload AEAD authentication because SHA256(header) is bound into AAD_payload.
     header.created_at += 1;
 
     let res = Lifecycle::unlock_with_password(
@@ -204,16 +194,12 @@ fn test_v2_header_hash_tampering_detected_on_metadata_fields() {
 fn test_cross_vault_ciphertext_substitution_attack() {
     let password = "common-password";
 
-    // Vault A
     let (_vid_a, header_a, _dek_a, _rec_a, ciphertext_a) =
         Lifecycle::initialize_vault(password, None, 1000).unwrap();
 
-    // Vault B
     let (vid_b, _header_b, _dek_b, _rec_b, _ciphertext_b) =
         Lifecycle::initialize_vault(password, None, 1000).unwrap();
 
-    // Attempting to unlock Vault A's ciphertext using Vault B's ID must fail
-    // because VaultID is cryptographically bound into both KEK derivation and payload AAD
     let res = Lifecycle::unlock_with_password(
         &header_a,
         &vid_b,
@@ -228,16 +214,16 @@ fn test_cross_vault_ciphertext_substitution_attack() {
 #[test]
 fn test_unbounded_kdf_parameters_rejected() {
     let mut params = KdfParams::new_random();
-    params.memory_kib = 2 * 1024 * 1024; // 2 GiB (exceeds 1 GiB limit)
+    params.memory_kib = 2 * 1024 * 1024;
 
     assert!(params.validate().is_err());
     assert!(derive_password_key(b"pwd", &params).is_err());
 
-    params.memory_kib = 16 * 1024; // 16 MiB (below 32 MiB minimum)
+    params.memory_kib = 16 * 1024;
     assert!(params.validate().is_err());
 
     params.memory_kib = 64 * 1024;
-    params.iterations = 50; // exceeds 20 iterations max
+    params.iterations = 50;
     assert!(params.validate().is_err());
 }
 
@@ -308,7 +294,6 @@ fn test_v1_legacy_vault_upgrade_to_v2_and_windows_hello_preserves_recovery() {
     .unwrap();
     assert_eq!(v1_dek.as_bytes(), dek.as_bytes());
 
-    // Upgrade to v2 + enroll Windows Hello
     let mock_wh = Arc::new(MockHelloProvider::new());
     let (_, v2_payload) = Lifecycle::enroll_windows_hello(
         &mut header,
@@ -321,14 +306,12 @@ fn test_v1_legacy_vault_upgrade_to_v2_and_windows_hello_preserves_recovery() {
     )
     .unwrap();
 
-    // Serializing WH slot into v1 format must be rejected
     assert!(serialize_vault_file_with_version(1, &vid, &header, &v2_payload).is_err());
 
     let v2_bytes = serialize_vault_file(&vid, &header, &v2_payload).unwrap();
     let (env_v2, hdr_v2, pay_v2) = parse_vault_file(&v2_bytes).unwrap();
     assert_eq!(env_v2.format_version, 2);
 
-    // Master password, Windows Hello, and original Recovery Code all unlock v2 vault cleanly
     assert!(Lifecycle::unlock_with_password(
         &hdr_v2,
         &env_v2.vault_id,
@@ -374,14 +357,12 @@ fn test_windows_hello_cross_vault_transplantation_and_fail_closed() {
     let (vid_b, mut hdr_b, _, _, pay_b) =
         Lifecycle::initialize_vault("password-vault-b", None, 1000).unwrap();
 
-    // Transplant Vault A's WindowsHelloSlot into Vault B
     hdr_b.windows_hello_slot = hdr_a.windows_hello_slot.clone();
     assert!(Lifecycle::unlock_with_windows_hello(
         &hdr_b, &vid_b, 2, &mock_wh, None, &pay_b
     )
     .is_err());
 
-    // Simulate OS key loss/reset -> must fail closed
     mock_wh.set_behavior(MockBehavior::KeyMissing);
     assert!(Lifecycle::unlock_with_windows_hello(
         &hdr_a, &vid_a, 2, &mock_wh, None, &pay_a_wh
@@ -389,13 +370,11 @@ fn test_windows_hello_cross_vault_transplantation_and_fail_closed() {
     .is_err());
     mock_wh.set_behavior(MockBehavior::Success);
 
-    // Master password remains unaffected after Windows Hello key loss
     assert!(Lifecycle::unlock_with_password(
         &hdr_a, &vid_a, 2, "password-vault-a", None, &pay_a_wh
     )
     .is_ok());
 
-    // Disabling Windows Hello removes slot & cleans OS key
     let (removed, no_wh_payload) =
         Lifecycle::disable_windows_hello(&mut hdr_a, &vid_a, &dek_a, &vault_a, 1005).unwrap();
     assert!(removed.is_some());

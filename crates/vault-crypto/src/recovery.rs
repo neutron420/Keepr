@@ -7,21 +7,18 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const CROCKFORD_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// 256-bit emergency recovery secret.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct RecoverySecret {
     bytes: [u8; 32],
 }
 
 impl RecoverySecret {
-    /// Generate a fresh 256-bit recovery secret via OS CSPRNG.
     pub fn generate() -> Self {
         let mut bytes = [0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut bytes);
         Self { bytes }
     }
 
-    /// Construct from explicit raw 32 bytes.
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self { bytes }
     }
@@ -30,14 +27,11 @@ impl RecoverySecret {
         &self.bytes
     }
 
-    /// Format as a human-friendly formatted recovery string with checksum:
-    /// `DV1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-CCCC`
     pub fn to_formatted_code(&self) -> String {
         let encoded = encode_crockford_base32(&self.bytes);
         let crc = compute_crc16(&self.bytes);
         let crc_encoded = encode_u16_crockford(crc);
 
-        // Group into chunks of 4 characters
         let mut chunks = Vec::new();
         chunks.push("DV1".to_string());
 
@@ -49,7 +43,6 @@ impl RecoverySecret {
         chunks.join("-")
     }
 
-    /// Parse and validate formatted recovery string.
     pub fn from_formatted_code(code: &str) -> VaultResult<Self> {
         let cleaned: String = code
             .chars()
@@ -91,7 +84,6 @@ impl RecoverySecret {
         Ok(Self { bytes })
     }
 
-    /// Derive the 32-byte RecoveryKey using HKDF-SHA256.
     pub fn derive_recovery_key(&self) -> VaultResult<RecoveryKey> {
         let hk = Hkdf::<Sha256>::new(None, &self.bytes);
         let mut rk = [0u8; 32];
@@ -101,7 +93,6 @@ impl RecoverySecret {
     }
 }
 
-/// Compute standard CRC-16-CCITT checksum over input bytes.
 fn compute_crc16(data: &[u8]) -> u16 {
     let mut crc: u16 = 0xFFFF;
     for &b in data {
@@ -232,7 +223,6 @@ mod tests {
         let recovered = RecoverySecret::from_formatted_code(&code).unwrap();
         assert_eq!(secret.as_bytes(), recovered.as_bytes());
 
-        // Single character typo must fail checksum validation
         let mut corrupted = code.clone();
         let last_char = corrupted.pop().unwrap();
         let replacement = if last_char == '0' { '1' } else { '0' };
@@ -245,7 +235,6 @@ mod tests {
     fn test_crockford_tolerant_characters() {
         let secret = RecoverySecret::generate();
         let code = secret.to_formatted_code();
-        // Replace '0' with 'o' or 'O' and test tolerance
         let lowercase = code.to_lowercase();
         let parsed = RecoverySecret::from_formatted_code(&lowercase).unwrap();
         assert_eq!(secret.as_bytes(), parsed.as_bytes());

@@ -1,6 +1,5 @@
 "use client"
 
-// Opted out of React Compiler with the rest of the grid (see data-grid.tsx).
 "use no memo"
 
 import {
@@ -75,19 +74,13 @@ function DataGridTableDndHeader<TData extends object>({
   coveredHeaders = [],
 }: {
   header: Header<DataGridFeatures, TData, unknown>
-  /** Headers this cell spans through meta.headerColSpan. */
   coveredHeaders?: Header<DataGridFeatures, TData, unknown>[]
 }) {
   const { i18n, props } = useDataGrid()
   const { column } = header
 
-  // Pinning decides where a pinned column renders whatever columnOrder says,
-  // so dragging one could only rewrite hidden order. It gets no grip and is
-  // neither a drag source nor a drop target. Neither is a group cell: its
-  // id is not in columnOrder, which holds leaves only.
   const isPinned = !!column.getIsPinned()
   const isGroup = column.columns.length > 0
-  // A span is no drag source: a drop moves one leaf, never its covered ones.
   const isSpan = coveredHeaders.length > 0
   const canOrder =
     (column.columnDef as { enableColumnOrdering?: boolean })
@@ -109,9 +102,6 @@ function DataGridTableDndHeader<TData extends object>({
   })
   const resizeHeader = getDataGridHeadCellResizeHeader(header, coveredHeaders)
 
-  // This style spreads after getPinningStyles, so a sticky pinned cell must
-  // not take the drag keys: relative and z-index 0 would unstick it and sink
-  // it under the centre cells. Omitted, not undefined, which would still win.
   const isSticky =
     !!props.tableLayout?.columnsPinnable && column.getCanPin() && isPinned
 
@@ -174,7 +164,6 @@ function DataGridTableDndCell<TData extends object>({
     disabled: !!cell.column.getIsPinned(),
   })
 
-  // Same rule as the header: a sticky pinned cell keeps its pinning styles.
   const isSticky =
     !!props.tableLayout?.columnsPinnable &&
     cell.column.getCanPin() &&
@@ -254,8 +243,6 @@ function DataGridTableDndBodyRows<TData extends object>({
                 items={table.state.columnOrder}
                 strategy={horizontalListSortingStrategy}
               >
-                {/* One keyed list with the fill in the middle, as in the
-                    head row below. */}
                 {[
                   ...[
                     ...row.getStartVisibleCells(),
@@ -280,23 +267,11 @@ function DataGridTableDndBodyRows<TData extends object>({
   )
 }
 
-/**
- * Memoized body rows: skip re-renders during active column resize.
- * Column widths update via CSS variables on the <table> element,
- * so the browser handles width changes without React re-renders.
- */
 const MemoizedDataGridTableDndBodyRows = memo(
   DataGridTableDndBodyRows,
   (_prev, next) => !!next.table.state.columnResizing?.isResizingColumn
 ) as typeof DataGridTableDndBodyRows
 
-// dnd-kit's KeyboardSensor scrolls instead of moving when the target sits
-// past the middle of a scroller, and assumes scrollLeft runs 0 to max. RTL
-// runs -max to 0, so from the start edge ArrowRight became a scrollTo that
-// clamps to 0 and swallowed the keypress. The sensor gets an LTR-shaped view
-// of RTL scrollers, scrolled instantly: a smooth scroll drops a key pressed
-// before it settles. The document scroller and the coordinate getter's copy
-// stay real elements: both are matched by identity inside dnd-kit.
 function toLtrScrollView(element: Element): Element {
   if (
     element === element.ownerDocument.scrollingElement ||
@@ -326,8 +301,6 @@ function toLtrScrollView(element: Element): Element {
   })
 }
 
-/** A drop on a span's leaves targets its far edge, after its last leaf moving
- *  forward and before its owner moving back, so no move lands inside it. */
 function getDataGridDropBesideSpans<TData extends object>(
   table: DataGridTableInstance<TData>,
   event: DragEndEvent
@@ -391,10 +364,6 @@ function DataGridTableDnd<_TData extends object>({
 }: {
   handleDragEnd: (event: DragEndEvent) => void
   footerContent?: ReactNode
-  /**
-   * Forwarded to dnd-kit's `DndContext`: its screen-reader instructions and
-   * live-region announcements, which default to dnd-kit's English strings.
-   */
   accessibility?: DndContextProps["accessibility"]
 }) {
   const { table, props } = useDataGrid()
@@ -405,8 +374,6 @@ function DataGridTableDnd<_TData extends object>({
   const sensors = useSensors(
     useSensor(MouseSensor, {}),
     useSensor(TouchSensor, {}),
-    // Keyboard reordering moves one sortable position per keypress instead
-    // of the sensor's raw 25px default.
     useSensor(DataGridKeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
@@ -428,7 +395,6 @@ function DataGridTableDnd<_TData extends object>({
     }
   }, [isDraggingColumn])
 
-  // Custom modifier to restrict dragging within table bounds with edge offset
   const modifiers = useMemo(() => {
     const restrictToTableBounds: Modifier = ({
       draggingNodeRect,
@@ -451,7 +417,7 @@ function DataGridTableDnd<_TData extends object>({
       return {
         ...transform,
         x: Math.min(Math.max(transform.x, minX), maxX),
-        y: 0, // Lock vertical movement
+        y: 0,
       }
     }
 
@@ -489,14 +455,6 @@ function DataGridTableDnd<_TData extends object>({
                     items={table.state.columnOrder}
                     strategy={horizontalListSortingStrategy}
                   >
-                    {/* Every row follows DataGridTableBase's colgroup,
-                        which puts the fill col between the center and
-                        end-pinned groups; a fill cell appended last hands
-                        its width to the end-pinned column. One keyed
-                        list, not three, so a column pinned into or out of
-                        the end group moves instead of remounting, which
-                        would drop keyboard focus. The fill spans every
-                        head row, so only the first renders it. */}
                     {[
                       ...[
                         ...headerGroup.startHeaders,

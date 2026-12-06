@@ -84,14 +84,12 @@
   code, pre, .font-mono {
     font-family: var(--font-mono);
   }
-  /* Hide Edge/WebView2 native reveal icon so custom password toggles never double up */
   input[type="password"]::-ms-reveal,
   input[type="password"]::-ms-clear {
     display: none;
   }
 }
 
-/* Custom modern light scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -116,7 +114,6 @@
   border: 1px solid rgba(226, 232, 240, 0.8);
 }
 
-/* Native <dialog> modal top-layer and backdrop containment (modern-web-guidance) */
 dialog.keepr-dialog {
   margin: auto;
   padding: 1rem;
@@ -138,7 +135,6 @@ dialog.keepr-dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 
-/* Forced-colors-safe tab underline indicator and deferred invalid highlight */
 [role="tab"].keepr-tab {
   position: relative;
 }

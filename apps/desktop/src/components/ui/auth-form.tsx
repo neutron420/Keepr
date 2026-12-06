@@ -51,7 +51,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [keyFilePath, setKeyFilePath] = useState("");
   const [recoveryCodeInput, setRecoveryCodeInput] = useState("");
 
-  // Generated recovery code after creating a new account/vault
   const [generatedRecoveryCode, setGeneratedRecoveryCode] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
@@ -110,7 +109,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         try {
           localStorage.setItem("keepr_profile_email", email.trim());
         } catch {
-          // ignore storage errors
         }
       }
       await api.unlockVault(
@@ -158,7 +156,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         try {
           localStorage.setItem("keepr_profile_email", email.trim());
         } catch {
-          // ignore storage errors
         }
       }
       const res = await api.setupVault(

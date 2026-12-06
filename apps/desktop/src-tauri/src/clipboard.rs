@@ -95,7 +95,7 @@ mod windows {
                 }
                 let sequence = (uuid::Uuid::new_v4().as_u128() as u32).max(1);
                 put(format, &sequence.to_le_bytes())?;
-                put(13, &bytes)?; // CF_UNICODETEXT
+                put(13, &bytes)?;
                 CURRENT.store(sequence, Ordering::Release);
                 sequence
             }
@@ -190,7 +190,7 @@ mod tests {
             copy(hwnd, "old").unwrap();
             assert_ne!(OpenClipboard(hwnd), 0);
             assert_ne!(EmptyClipboard(), 0);
-            SetClipboardData(13, null_mut()); // New, delayed-rendered clipboard entry
+            SetClipboardData(13, null_mut());
             CloseClipboard();
             clear_current();
             assert_ne!(IsClipboardFormatAvailable(13), 0);

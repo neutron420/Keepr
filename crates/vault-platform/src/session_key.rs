@@ -5,7 +5,6 @@ use vault_crypto::DataEncryptionKey;
 #[cfg(windows)]
 use windows_sys::Win32::System::Memory::*;
 
-// A dedicated allocation avoids unlocking pages shared with another live key.
 pub struct SessionKey {
     #[cfg(windows)]
     ptr: std::ptr::NonNull<DataEncryptionKey>,
@@ -13,7 +12,6 @@ pub struct SessionKey {
     key: DataEncryptionKey,
 }
 
-// Ownership is exclusive; immutable access exposes only the immutable key.
 #[cfg(windows)]
 unsafe impl Send for SessionKey {}
 #[cfg(windows)]
@@ -65,7 +63,6 @@ impl Deref for SessionKey {
 impl Drop for SessionKey {
     fn drop(&mut self) {
         unsafe {
-            // DataEncryptionKey zeroizes on drop, while the page is still locked.
             self.ptr.as_ptr().drop_in_place();
             VirtualUnlock(
                 self.ptr.as_ptr().cast(),

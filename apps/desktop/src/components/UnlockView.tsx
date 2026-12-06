@@ -101,7 +101,6 @@ export const UnlockView: React.FC<UnlockViewProps> = ({
   return (
     <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-6 select-none">
       <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200/90 shadow-2xl shadow-slate-200/70 overflow-hidden flex flex-col">
-        {/* Header */}
         <div className="p-8 border-b border-slate-100 bg-white flex flex-col items-center text-center gap-3">
           <div className="w-14 h-14 rounded-2xl overflow-hidden shadow-lg shadow-amber-500/10 shrink-0 flex items-center justify-center bg-transparent">
             <img src="/logo.png" alt="Keepr Logo" className="w-full h-full object-cover" />
@@ -119,7 +118,6 @@ export const UnlockView: React.FC<UnlockViewProps> = ({
           </div>
         </div>
 
-        {/* Error Alert */}
         {error && (
           <div className="mx-6 mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
@@ -127,7 +125,6 @@ export const UnlockView: React.FC<UnlockViewProps> = ({
           </div>
         )}
 
-        {/* Form Body */}
         <div className="p-6 flex flex-col gap-4 text-xs">
           {!showRecoveryDrawer ? (
             <form onSubmit={handleUnlockPassword} className="flex flex-col gap-4">
@@ -244,7 +241,6 @@ export const UnlockView: React.FC<UnlockViewProps> = ({
             </div>
           )}
 
-          {/* Recovery Drawer Toggle */}
           <div className="pt-2 border-t border-slate-100 flex justify-center">
             <button
               type="button"
@@ -261,7 +257,6 @@ export const UnlockView: React.FC<UnlockViewProps> = ({
           </div>
         </div>
 
-        {/* Vault Footer Info */}
         <div className="px-6 py-3 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400 font-mono">
           <div className="flex items-center gap-1.5 truncate max-w-[200px]" title={status.vault_path}>
             <HardDrive className="w-3 h-3 text-slate-400 shrink-0" />

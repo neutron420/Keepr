@@ -107,7 +107,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     architecture: null,
   });
 
-  // Password form state (deferred validation after blur/submit)
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -120,18 +119,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [pwdServerError, setPwdServerError] = useState<string | null>(null);
   const [pwdSuccess, setPwdSuccess] = useState(false);
 
-  // Recovery rotation state
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [newRecoveryCode, setNewRecoveryCode] = useState<string | null>(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [recLoading, setRecLoading] = useState(false);
 
-  // Encrypted backup snapshot state
   const [backupPath, setBackupPath] = useState<string | null>(null);
   const [copiedBackupPath, setCopiedBackupPath] = useState(false);
   const [backupLoading, setBackupLoading] = useState(false);
 
-  // Windows Hello enrollment state
   const [helloStatus, setHelloStatus] = useState<WindowsHelloStatus | null>(null);
   const [helloConfirming, setHelloConfirming] = useState(false);
   const [helloPassword, setHelloPassword] = useState("");
@@ -142,7 +138,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [helloLoading, setHelloLoading] = useState(false);
   const [helloError, setHelloError] = useState<string | null>(null);
 
-  // Vault path copy feedback
   const [copiedVaultPath, setCopiedVaultPath] = useState(false);
 
   const [liveStatusMsg, setLiveStatusMsg] = useState("");
@@ -160,7 +155,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     refreshHelloStatus();
   }, [refreshHelloStatus, status?.windows_hello_enabled]);
 
-  // Support native Find-in-Page (`beforematch`) across hidden="until-found" tabpanels
   useEffect(() => {
     const cleanups: Array<() => void> = [];
     for (const tabDef of SETTINGS_TABS) {
@@ -173,7 +167,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     return () => cleanups.forEach((fn) => fn());
   }, [onTabChange]);
 
-  // Derived field errors shown only after blur on edited fields or submit
   const oldPwdError =
     (submittedPwd || touchedPwd.old) && !oldPassword
       ? "Enter your current master password."
@@ -382,7 +375,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {liveStatusMsg}
       </div>
 
-      {/* Page title row styled cleanly to match DashboardShell */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1
@@ -403,7 +395,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </Badge>
       </div>
 
-      {/* Overview-inspired 3-card status strip */}
       <div className="grid gap-3 sm:grid-cols-3">
         <KeeprPatternCard
           className="shadow-xs"
@@ -438,7 +429,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         />
       </div>
 
-      {/* Accessible tablist bar */}
       <div
         role="tablist"
         aria-label="Settings sections"
@@ -471,7 +461,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         })}
       </div>
 
-      {/* Panel 1: Security & Access */}
       <div
         ref={(el) => {
           panelRefs.current.security = el;
@@ -481,7 +470,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {...hiddenUntilFoundProp(activeTab !== "security")}
       >
         <div className="grid gap-3 lg:grid-cols-2">
-          {/* Left card: Change Master Password */}
           <Card size="sm" className="shadow-xs">
             <CardHeader className="border-b pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -708,7 +696,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </CardContent>
           </Card>
 
-          {/* Right column: Windows Hello + Session Protection */}
           <div className="flex flex-col gap-3">
             <Card size="sm" className="shadow-xs">
               <CardHeader className="border-b pb-3">
@@ -895,7 +882,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </CardContent>
             </Card>
 
-            {/* Runtime Session Guard Card */}
             <Card size="sm" className="shadow-xs">
               <CardHeader className="border-b pb-3">
                 <div className="flex items-center justify-between gap-2">
@@ -945,7 +931,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       </div>
 
-      {/* Panel 2: Backups & Recovery */}
       <div
         ref={(el) => {
           panelRefs.current.backup = el;
@@ -955,7 +940,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {...hiddenUntilFoundProp(activeTab !== "backup")}
       >
         <div className="grid gap-3 lg:grid-cols-2">
-          {/* Left card: Offline Encrypted Snapshots */}
           <Card size="sm" className="shadow-xs">
             <CardHeader className="border-b pb-3">
               <div className="flex items-center gap-2">
@@ -1019,7 +1003,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </CardContent>
           </Card>
 
-          {/* Right card: Emergency 256-Bit Recovery Code */}
           <Card size="sm" className="shadow-xs">
             <CardHeader className="border-b pb-3">
               <div className="flex items-start justify-between gap-3">
@@ -1106,7 +1089,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       </div>
 
-      {/* Panel 3: Vault & Architecture */}
       <div
         ref={(el) => {
           panelRefs.current.architecture = el;

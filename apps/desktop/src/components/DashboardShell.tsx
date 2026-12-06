@@ -412,7 +412,6 @@ function AccountMenu({
     const saved = localStorage.getItem("keepr_profile_email");
     if (saved && saved.trim()) profileLabel = saved.trim();
   } catch {
-    // ignore storage errors
   }
 
   return (
@@ -512,7 +511,7 @@ export function DashboardShell({
 
   const handleCopyCli = useCallback(
     async (projectName: string) => {
-      const cmd = `vault run --project ${projectName} --env ${activeEnv} -- npm run dev`;
+      const cmd = `vault run --project ${projectName} --env ${activeEnv} -- <command>`;
       await navigator.clipboard.writeText(cmd);
       setCliCopiedNotice(cmd);
       toast.success("CLI command copied to clipboard", { description: cmd });

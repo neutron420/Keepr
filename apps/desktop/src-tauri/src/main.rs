@@ -1,4 +1,3 @@
-// Prevents additional console window on Windows in release, DO NOT REMOVE!!
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
@@ -23,7 +22,6 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState::new())
         .setup(|app| {
-            // 1. Apply screen-capture affinity protection on Windows
             #[cfg(windows)]
             if let Some(main_win) = app.get_webview_window("main") {
                 if let Ok(hwnd) = main_win.hwnd() {
@@ -33,7 +31,6 @@ fn main() {
                 }
             }
 
-            // 2. Listen for Windows workstation lock, logoff, RDP disconnect, and sleep events
             let handle_for_os = app.handle().clone();
             if let Err(err) = spawn_session_lock_monitor(move |trigger| {
                 let state = handle_for_os.state::<AppState>();
@@ -48,7 +45,6 @@ fn main() {
                 eprintln!("Warning: OS session lock listener inactive: {}", err);
             }
 
-            // 3. Proactive idle-timeout watchdog to zeroize DEK promptly even without IPC traffic
             let handle_for_idle = app.handle().clone();
             std::thread::Builder::new()
                 .name("keepr-idle-watchdog".into())

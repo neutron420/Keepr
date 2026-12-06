@@ -1,19 +1,9 @@
 use std::collections::HashMap;
 use vault_common::{SecretString, VaultError, VaultResult};
 
-/// Pure Rust parser and serializer for .env files.
-///
-/// Features:
-/// - Supports `KEY=value`, `export KEY=value`, spaces around `=`, empty values.
-/// - Single quotes (`'raw'`): verbatim text, no escape parsing.
-/// - Double quotes (`"interpreted"`): escapes `\n`, `\r`, `\t`, `\\`, `\"`.
-/// - Multiline double-quoted values.
-/// - Comments (`#`) and empty line handling.
-/// - Zero shell evaluation or command substitution.
 pub struct EnvParser;
 
 impl EnvParser {
-    /// Parse `.env` content into key-value pairs.
     pub fn parse(content: &str) -> VaultResult<Vec<(String, SecretString)>> {
         let mut results = Vec::new();
         let mut seen_keys = HashMap::new();
@@ -22,7 +12,6 @@ impl EnvParser {
         let mut line_num = 1;
 
         while pos < chars.len() {
-            // Skip leading whitespace on line
             while pos < chars.len() && (chars[pos] == ' ' || chars[pos] == '\t') {
                 pos += 1;
             }
@@ -31,7 +20,6 @@ impl EnvParser {
                 break;
             }
 
-            // Handle newline
             if chars[pos] == '\n' {
                 line_num += 1;
                 pos += 1;
@@ -46,7 +34,6 @@ impl EnvParser {
                 continue;
             }
 
-            // Handle comment
             if chars[pos] == '#' {
                 while pos < chars.len() && chars[pos] != '\n' && chars[pos] != '\r' {
                     pos += 1;
@@ -54,7 +41,6 @@ impl EnvParser {
                 continue;
             }
 
-            // Optional "export " prefix
             if pos + 7 <= chars.len() {
                 let prefix: String = chars[pos..pos + 7].iter().collect();
                 if prefix == "export " {
@@ -65,7 +51,6 @@ impl EnvParser {
                 }
             }
 
-            // Read Key
             let mut key = String::new();
             while pos < chars.len()
                 && chars[pos] != '='
@@ -85,7 +70,6 @@ impl EnvParser {
                 });
             }
 
-            // Skip whitespace before '='
             while pos < chars.len() && (chars[pos] == ' ' || chars[pos] == '\t') {
                 pos += 1;
             }
@@ -96,20 +80,17 @@ impl EnvParser {
                     reason: format!("Expected '=' after key '{}'", key),
                 });
             }
-            pos += 1; // Consume '='
+            pos += 1;
 
-            // Skip whitespace after '='
             while pos < chars.len() && (chars[pos] == ' ' || chars[pos] == '\t') {
                 pos += 1;
             }
 
-            // Read Value
             let mut value = String::new();
             if pos < chars.len() {
                 match chars[pos] {
                     '\'' => {
-                        // Single-quoted raw value
-                        pos += 1; // consume opening quote
+                        pos += 1;
                         while pos < chars.len() && chars[pos] != '\'' {
                             if chars[pos] == '\n' {
                                 line_num += 1;
@@ -123,11 +104,10 @@ impl EnvParser {
                                 reason: "Unclosed single quote".into(),
                             });
                         }
-                        pos += 1; // consume closing quote
+                        pos += 1;
                     }
                     '"' => {
-                        // Double-quoted interpreted value (supports multiline and escapes)
-                        pos += 1; // consume opening quote
+                        pos += 1;
                         while pos < chars.len() && chars[pos] != '"' {
                             if chars[pos] == '\\' && pos + 1 < chars.len() {
                                 pos += 1;
@@ -157,10 +137,9 @@ impl EnvParser {
                                 reason: "Unclosed double quote".into(),
                             });
                         }
-                        pos += 1; // consume closing quote
+                        pos += 1;
                     }
                     _ => {
-                        // Unquoted value until whitespace/comment/newline
                         while pos < chars.len() && chars[pos] != '\n' && chars[pos] != '\r' {
                             if chars[pos] == '#' {
                                 break;
@@ -173,7 +152,6 @@ impl EnvParser {
                 }
             }
 
-            // Skip to end of line
             while pos < chars.len() && chars[pos] != '\n' && chars[pos] != '\r' {
                 pos += 1;
             }
@@ -191,7 +169,6 @@ impl EnvParser {
         Ok(results)
     }
 
-    /// Serialize key-value pairs to standard `.env` string format.
     pub fn serialize(vars: &[(String, SecretString)]) -> String {
         let mut output = String::new();
         for (key, val) in vars {
@@ -203,7 +180,6 @@ impl EnvParser {
                 || secret.contains(' ')
                 || secret.contains('#')
             {
-                // Double quote and escape
                 output.push('"');
                 for c in secret.chars() {
                     match c {

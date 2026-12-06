@@ -37,10 +37,6 @@ interface KeeprPatternCardProps {
   children?: ReactNode;
 }
 
-/**
- * Unified ReUI card component (Card + CardContent + Badge + centered copy + CTA)
- * used across Keepr creation dialogs, settings/audit modals, KPIs, and empty states.
- */
 export function KeeprPatternCard({
   badgeIcon,
   badgeLabel,
@@ -125,10 +121,6 @@ interface KeeprCardModalProps {
   children: ReactNode;
 }
 
-/**
- * Accessible native `<dialog>` modal rendering KeeprPatternCard in the top layer
- * with Esc dismissal, light-dismiss outside clicks, and scroll containment.
- */
 export function KeeprCardModal({
   isOpen,
   onClose,
@@ -158,7 +150,6 @@ export function KeeprCardModal({
     }
   }, [isOpen]);
 
-  // Fallback light-dismiss when native HTMLDialogElement.closedBy is unsupported.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;

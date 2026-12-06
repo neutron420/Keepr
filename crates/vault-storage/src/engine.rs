@@ -23,8 +23,6 @@ impl StorageEngine {
         &self.vault_path
     }
 
-    /// Hold across a vault read, modification, and replacement. The sidecar
-    /// stays in place so concurrent writers always lock the same file.
     pub fn lock_writer(&self) -> VaultResult<File> {
         if let Some(parent) = self.vault_path.parent() {
             fs::create_dir_all(parent)?;
@@ -40,12 +38,10 @@ impl StorageEngine {
         Ok(file)
     }
 
-    /// Check if the vault file exists on disk.
     pub fn exists(&self) -> bool {
         self.vault_path.exists()
     }
 
-    /// Load and parse the vault file from disk.
     pub fn load(&self) -> VaultResult<(EnvelopeHeader, VaultHeader, Vec<u8>)> {
         if !self.exists() {
             return Err(VaultError::Storage(format!(
@@ -61,7 +57,6 @@ impl StorageEngine {
         parse_vault_file(&data)
     }
 
-    /// Atomically commit a vault file to disk using a same-directory temporary file.
     pub fn commit_atomic(
         &self,
         vault_id: &VaultId,
@@ -72,7 +67,6 @@ impl StorageEngine {
         self.write_atomic_bytes(&serialized)
     }
 
-    /// Atomically commit a vault file with an explicit format version.
     pub fn commit_atomic_versioned(
         &self,
         format_version: u16,
@@ -93,7 +87,6 @@ impl StorageEngine {
         let parent_dir = self.vault_path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent_dir)?;
 
-        // 1. Create a unique temporary file in the same directory
         let mut nonce = [0u8; 8];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
         let tmp_name = format!(
@@ -120,7 +113,6 @@ impl StorageEngine {
         Ok(())
     }
 
-    /// Copy the structurally validated vault bytes into a private backup.
     pub fn create_backup<P: AsRef<Path>>(&self, backup_path: P) -> VaultResult<()> {
         if !self.exists() {
             return Err(VaultError::Storage(
@@ -133,21 +125,18 @@ impl StorageEngine {
         StorageEngine::new(backup_path.as_ref()).write_atomic_bytes(&data)
     }
 
-    /// Remove the vault only after its private backup has been committed.
     pub fn backup_and_remove(&self, backup_path: &Path) -> VaultResult<()> {
         self.create_backup(backup_path)?;
         fs::remove_file(&self.vault_path)?;
         Ok(())
     }
 
-    /// Restore from backup after verifying integrity.
     pub fn restore_from_backup<P: AsRef<Path>>(&self, backup_path: P) -> VaultResult<()> {
         let data = fs::read(backup_path)?;
         parse_vault_file(&data)?;
         self.write_atomic_bytes(&data)
     }
 
-    /// Clean up any leftover `.tmp.*` files from interrupted writes.
     pub fn cleanup_stale_temp_files(&self) -> VaultResult<()> {
         let parent_dir = self.vault_path.parent().unwrap_or_else(|| Path::new("."));
         if !parent_dir.exists() {
@@ -218,7 +207,7 @@ mod tests {
             payload_len: 16,
             windows_hello_slot: None,
         };
-        let ciphertext = vec![0xABu8; 32]; // 16 bytes payload + 16 bytes tag = 32
+        let ciphertext = vec![0xABu8; 32];
 
         engine.commit_atomic(&vid, &header, &ciphertext).unwrap();
         assert!(engine.exists());
@@ -228,12 +217,10 @@ mod tests {
         assert_eq!(loaded_header.generation, 1);
         assert_eq!(loaded_payload, ciphertext);
 
-        // Test backup and restore
         let backup_path = dir.path().join("backup.bak");
         engine.create_backup(&backup_path).unwrap();
         assert!(backup_path.exists());
 
-        // A failed reset backup must preserve the original bytes.
         let original = fs::read(&vault_file).unwrap();
         assert!(engine
             .backup_and_remove(&backup_path.join("invalid"))

@@ -6,16 +6,14 @@ use vault_common::{VaultError, VaultResult};
 
 pub const NONCE_SIZE: usize = 24;
 pub const TAG_SIZE: usize = 16;
-pub const WRAPPED_DEK_SIZE: usize = 32 + TAG_SIZE; // 48 bytes
+pub const WRAPPED_DEK_SIZE: usize = 32 + TAG_SIZE;
 
-/// Generate a fresh 24-byte nonce using the OS CSPRNG.
 pub fn generate_nonce() -> [u8; NONCE_SIZE] {
     let mut nonce = [0u8; NONCE_SIZE];
     rand::rngs::OsRng.fill_bytes(&mut nonce);
     nonce
 }
 
-/// Encrypt arbitrary payload bytes using the DEK, a specific nonce, and domain-separated AAD.
 pub fn encrypt_payload_with_nonce(
     dek: &DataEncryptionKey,
     nonce: &[u8; NONCE_SIZE],
@@ -37,7 +35,6 @@ pub fn encrypt_payload_with_nonce(
         .map_err(|_| VaultError::AeadError)
 }
 
-/// Encrypt arbitrary payload bytes using the DEK and domain-separated AAD.
 pub fn encrypt_payload(
     dek: &DataEncryptionKey,
     plaintext: &[u8],
@@ -48,7 +45,6 @@ pub fn encrypt_payload(
     Ok((nonce, ciphertext))
 }
 
-/// Decrypt payload bytes using the DEK, verifying the Poly1305 authentication tag and AAD.
 pub fn decrypt_payload(
     dek: &DataEncryptionKey,
     nonce: &[u8; NONCE_SIZE],
@@ -70,7 +66,6 @@ pub fn decrypt_payload(
         .map_err(|_| VaultError::AeadError)
 }
 
-/// Wrap a DEK under a Key Encryption Key (KEK).
 pub fn wrap_dek(
     kek: &KeyEncryptionKey,
     dek: &DataEncryptionKey,
@@ -94,7 +89,6 @@ pub fn wrap_dek(
     Ok((nonce, ciphertext))
 }
 
-/// Unwrap a DEK using a Key Encryption Key (KEK).
 pub fn unwrap_dek(
     kek: &KeyEncryptionKey,
     nonce: &[u8; NONCE_SIZE],
@@ -134,7 +128,6 @@ pub fn unwrap_dek(
     Ok(DataEncryptionKey::from_bytes(key))
 }
 
-/// Wrap a DEK under a RecoveryKey.
 pub fn wrap_dek_recovery(
     rk: &RecoveryKey,
     dek: &DataEncryptionKey,
@@ -158,7 +151,6 @@ pub fn wrap_dek_recovery(
     Ok((nonce, ciphertext))
 }
 
-/// Unwrap a DEK using a RecoveryKey.
 pub fn unwrap_dek_recovery(
     rk: &RecoveryKey,
     nonce: &[u8; NONCE_SIZE],
@@ -214,12 +206,10 @@ mod tests {
         let unwrapped = unwrap_dek(&kek, &nonce, &wrapped, aad).unwrap();
         assert_eq!(dek.as_bytes(), unwrapped.as_bytes());
 
-        // Tampering with ciphertext should fail
         let mut tampered = wrapped.clone();
         tampered[0] ^= 0x01;
         assert!(unwrap_dek(&kek, &nonce, &tampered, aad).is_err());
 
-        // Tampering with AAD should fail
         assert!(unwrap_dek(&kek, &nonce, &wrapped, b"wrong:aad").is_err());
     }
 
@@ -233,7 +223,6 @@ mod tests {
         let decrypted = decrypt_payload(&dek, &nonce, &ciphertext, aad).unwrap();
         assert_eq!(plaintext.as_slice(), decrypted.as_slice());
 
-        // Bit flip in ciphertext must fail authentication
         let mut corrupted = ciphertext.clone();
         corrupted[5] ^= 0xFF;
         assert!(decrypt_payload(&dek, &nonce, &corrupted, aad).is_err());

@@ -10,10 +10,6 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { useAnimationFrame, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
-/* -------------------------------------------------------------------------- */
-/* Isometric variant: a flat field of cubes that ripples under the pointer.   */
-/* -------------------------------------------------------------------------- */
-
 const SIM_HZ = 120;
 const STEP = 1 / SIM_HZ;
 const BRUSH_RADIUS = 1.1;
@@ -22,29 +18,17 @@ const PUSH_PER_CELL = 0.16;
 export type IsometricCubesProps = {
   variant?: "isometric";
   className?: string;
-  /** On-screen width of one tile, in CSS pixels. */
   cellSize?: number;
-  /** Seam between cubes, as a fraction of a tile. */
   gap?: number;
-  /** Top face color. */
   topColor?: string;
-  /** Left side face color. */
   leftColor?: string;
-  /** Right side face color. */
   rightColor?: string;
-  /** Wave height, in tiles. */
   amplitude?: number;
-  /** Wave speed, in tiles per second. */
   speed?: number;
-  /** Fraction of wave energy kept per second, from 0 to 1. Lower values settle faster. */
   damping?: number;
-  /** Drop random ripples when the pointer stops. */
   idleRipples?: boolean;
-  /** Seconds the grid stays flat and still before random ripples start. */
   idleDelay?: number;
-  /** Color of the light that follows the ripple. */
   glowColor?: string;
-  /** Glow strength. Use 0 to turn it off. */
   glow?: number;
 };
 
@@ -121,9 +105,6 @@ function createIsometricScene(
   } = options;
 
   const c2 = Math.min((speed / SIM_HZ) ** 2, 0.5);
-  // Per-second rates. While the pointer moves (or auto mode runs), waves travel freely and a
-  // slow pull toward zero removes leftover offset. Once the pointer stops, both rates ramp up
-  // smoothly so the surface eases back into a flat, aligned grid without a sudden brake.
   const flowDrag = -Math.log(Math.min(Math.max(damping, 1e-4), 1));
   const settleDrag = -Math.log(0.02);
   const flowPull = 0.8;
@@ -136,7 +117,6 @@ function createIsometricScene(
   renderer.setClearColor(topColor);
   const scene = new THREE.Scene();
 
-  // True isometric view: camera on the (1, 1, 1) diagonal.
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
   camera.position.set(10, 10, 10);
   camera.lookAt(0, 0, 0);
@@ -173,7 +153,6 @@ function createIsometricScene(
     lastHeight = new Float32Array(size * size);
     glowField = new Float32Array(size * size);
 
-    // Tall columns so deep troughs never expose the bottom of a cube.
     const box = new THREE.BoxGeometry(1 - gap, 16, 1 - gap).translate(0, -8, 0);
     geometry = new THREE.InstancedBufferGeometry();
     geometry.index = box.index;
@@ -209,7 +188,6 @@ function createIsometricScene(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, viewHeight, false);
 
-    // A tile's top face spans sqrt(2) world units across the screen.
     const scale = cellSize / Math.SQRT2;
     camera.left = -width / 2 / scale;
     camera.right = width / 2 / scale;
@@ -222,7 +200,6 @@ function createIsometricScene(
     awake = true;
   };
 
-  // Smooth Gaussian push into the velocity field, centred on a fractional grid position.
   const brush = (gx: number, gz: number, strength: number, radius = BRUSH_RADIUS) => {
     const reach = Math.ceil(radius * 3);
     const inv = 1 / (2 * radius * radius);
@@ -250,7 +227,6 @@ function createIsometricScene(
   let autoMode = false;
   let lastEnergy = 0;
 
-  // Listen on window so content placed above the canvas does not block ripples.
   const onPointerMove = (e: PointerEvent) => {
     const rect = container.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -270,7 +246,6 @@ function createIsometricScene(
     autoMode = false;
   };
 
-  // Drag the brush along the path the pointer travelled since the last frame.
   const applyPointer = () => {
     if (!target) return;
     if (!brushAt) {
@@ -298,7 +273,6 @@ function createIsometricScene(
     for (let i = 1; i < size - 1; i++) {
       for (let j = 1; j < size - 1; j++) {
         const k = i * size + j;
-        // Nine-point Laplacian: round wavefronts and no grid-aligned checkerboard noise.
         const edges = height[k - 1] + height[k + 1] + height[k - size] + height[k + size];
         const corners =
           height[k - size - 1] + height[k - size + 1] + height[k + size - 1] + height[k + size + 1];
@@ -308,7 +282,6 @@ function createIsometricScene(
     }
     for (let k = 0; k < height.length; k++) height[k] = (height[k] + velocity[k]) * relax;
 
-    // Glow eases toward the local wave energy: quick to light up, slow to fade.
     for (let i = 1; i < size - 1; i++) {
       for (let j = 1; j < size - 1; j++) {
         const k = i * size + j;
@@ -329,7 +302,6 @@ function createIsometricScene(
     if (!heightAttribute || !glowAttribute) return;
 
     idleTime += delta;
-    // Auto mode starts only after the grid has been flat and still for `idleDelay` seconds.
     quietTime = !autoMode && idleTime > SETTLE_AFTER && lastEnergy < FLAT ? quietTime + delta : 0;
     if (idleRipples && !autoMode && quietTime > idleDelay) autoMode = true;
     if (autoMode) {
@@ -360,7 +332,6 @@ function createIsometricScene(
       accumulator -= STEP;
     }
 
-    // Blend the last two simulation states so motion stays smooth at any refresh rate.
     const alpha = accumulator / STEP;
     const display = heightAttribute.array as Float32Array;
     let wave = 0;
@@ -376,7 +347,6 @@ function createIsometricScene(
     lastEnergy = wave;
     const energy = Math.max(wave, light);
 
-    // Stop rendering once the surface has settled; the next push wakes it up.
     if (energy < 1e-4) awake = false;
   };
 
@@ -455,10 +425,6 @@ function IsometricCubes({
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Perspective variant: a tilted 3D grid with glowing wave crests.            */
-/* -------------------------------------------------------------------------- */
-
 const MAX_TRAIL = 128;
 const CUBE_WIDTH = 0.72;
 const CUBE_HEIGHT = 3;
@@ -479,23 +445,14 @@ const PERSPECTIVE_WAVE = {
 export type PerspectiveCubesProps = {
   variant: "perspective";
   className?: string;
-  /** Number of cubes per side. */
   gridSize?: number;
-  /** Space between cubes, in world units. */
   gap?: number;
-  /** Cube color at rest. */
   baseColor?: string;
-  /** Color of the wave crests. */
   waveColor?: string;
-  /** Scene background and fog color. */
   backgroundColor?: string;
-  /** Amount of light the crests emit. */
   glow?: number;
-  /** Wave height. */
   amplitude?: number;
-  /** Camera tilt from top-down, in radians. */
   tilt?: number;
-  /** Start random waves when the pointer stops. */
   idleRipples?: boolean;
 };
 
@@ -777,7 +734,6 @@ function createPerspectiveScene(
   mesh.instanceMatrix.needsUpdate = true;
   offsetAttribute.needsUpdate = true;
 
-  // Listen on window so content placed above the canvas does not block waves.
   const onPointerMove = (e: PointerEvent) => {
     const rect = container.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;

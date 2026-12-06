@@ -1,7 +1,6 @@
 use vault_common::{VaultError, VaultResult};
 use zeroize::Zeroizing;
 
-/// Availability state of native Windows Hello hardware key protection on this machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HelloAvailability {
     Available { provider_name: String },
@@ -9,17 +8,12 @@ pub enum HelloAvailability {
     Unsupported,
 }
 
-/// Output produced by enrolling a hardware-backed Windows Hello signing key.
 #[derive(Clone)]
 pub struct HelloEnrollmentResult {
     pub public_key_spki: Vec<u8>,
     pub challenge_signature: Zeroizing<Vec<u8>>,
 }
 
-/// Platform abstraction for OS-native hardware-gated user verification + cryptographic signing.
-///
-/// Implementations must ensure that private key material never leaves the OS/TPM security boundary
-/// and that every signing operation enforces fresh interactive user verification.
 pub trait PlatformHelloProvider: Send + Sync {
     fn check_availability(&self) -> HelloAvailability;
 
@@ -47,8 +41,6 @@ pub trait PlatformHelloProvider: Send + Sync {
     ) -> VaultResult<bool>;
 }
 
-/// Native Windows implementation backed by WinRT `KeyCredentialManager` (Microsoft Passport KSP)
-/// and CNG (`BCryptVerifySignature`) verification.
 pub struct WindowsHelloProvider;
 
 #[cfg(windows)]
@@ -126,7 +118,6 @@ mod win_impl {
         }
     }
 
-    /// Execute blocking WinRT `.join()` calls safely off the UI thread inside a dedicated MTA thread.
     fn run_on_mta<F, R>(op: F) -> VaultResult<R>
     where
         F: FnOnce() -> VaultResult<R> + Send + 'static,
@@ -285,8 +276,6 @@ mod win_impl {
                 Ok((pubkey_vec, sig))
             })?;
 
-            // Confirm the enrolled Passport KSP key signed using standard RSASSA-PKCS1-v1_5 SHA-256
-            // before accepting the credential.
             if !self.verify_rsa_pkcs1_sha256(&public_key_spki, challenge, &challenge_signature)? {
                 let _ = self.delete_key(credential_name);
                 return Err(VaultError::Platform(
@@ -363,7 +352,6 @@ mod win_impl {
                 match op.join() {
                     Ok(()) => Ok(()),
                     Err(e) => {
-                        // Treat missing key cleanly so disable_windows_hello remains idempotent.
                         if (e.code().0 as u32) == 0x80070490 {
                             Ok(())
                         } else {
@@ -484,9 +472,6 @@ impl PlatformHelloProvider for WindowsHelloProvider {
     }
 }
 
-/// Deterministic software test provider compiled only for tests / `test-util` verification.
-/// Simulates hardware-backed key lifecycle, cancellation, missing-key reset, and wrong-key failures
-/// without requiring interactive Windows Hello biometric hardware in CI.
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing {
     use super::*;
@@ -655,11 +640,9 @@ mod tests {
         let sig2 = provider.sign_challenge("keepr-test", chal, None).unwrap();
         assert_eq!(enrolled.challenge_signature.as_slice(), sig2.as_slice());
 
-        // Canceled must fail
         provider.set_behavior(MockBehavior::UserCanceled);
         assert!(provider.sign_challenge("keepr-test", chal, None).is_err());
 
-        // Delete removes key
         provider.set_behavior(MockBehavior::Success);
         provider.delete_key("keepr-test").unwrap();
         assert!(provider.sign_challenge("keepr-test", chal, None).is_err());
