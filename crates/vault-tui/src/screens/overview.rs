@@ -36,7 +36,7 @@ pub fn render_overview_screen(frame: &mut Frame, area: Rect, state: &AppState, t
     let vault_id = ov
         .vault_id
         .map(|v| v.to_string())
-        .unwrap_or_else(|| "—".to_string());
+        .unwrap_or_else(|| " - ".to_string());
     let kdf_line = match (ov.kdf_memory_kib, ov.kdf_iterations, ov.kdf_parallelism) {
         (Some(m), Some(t), Some(p)) => format!("Argon2id ({} KiB, t={}, p={})", m, t, p),
         _ => "Argon2id".to_string(),
@@ -58,7 +58,7 @@ pub fn render_overview_screen(frame: &mut Frame, area: Rect, state: &AppState, t
             "Container",
             ov.format_version
                 .map(|v| format!("DEVV v{} · gen {}", v, ov.generation.unwrap_or(1)))
-                .unwrap_or_else(|| "—".to_string()),
+                .unwrap_or_else(|| " - ".to_string()),
             theme,
         ),
         kv_line("KDF", kdf_line, theme),
@@ -72,7 +72,7 @@ pub fn render_overview_screen(frame: &mut Frame, area: Rect, state: &AppState, t
             "Updated",
             ov.updated_at
                 .map(format_timestamp_utc)
-                .unwrap_or_else(|| "—".into()),
+                .unwrap_or_else(|| " - ".into()),
             theme,
         ),
         kv_line(

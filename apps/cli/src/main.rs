@@ -34,7 +34,7 @@ impl ProjectArg {
 #[command(name = "vault")]
 #[command(author = "Keepr Security Team")]
 #[command(version = env!("CARGO_PKG_VERSION"))]
-#[command(about = "Keepr — Local-First Developer Secrets Vault")]
+#[command(about = "Keepr - Local-First Developer Secrets Vault")]
 #[command(
     long_about = "Keepr is a zero-cloud, cryptographically sealed vault for developer secrets.\n\
     Run `vault` with no arguments to open the interactive Keepr session.\n\

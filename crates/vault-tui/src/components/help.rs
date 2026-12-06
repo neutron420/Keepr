@@ -10,7 +10,7 @@ pub fn render_help_modal(frame: &mut Frame, area: Rect, theme: &Theme) {
     let rect = centered_rect(76, 22, area);
     frame.render_widget(Clear, rect);
 
-    let block = theme.modal_block("Keepr TUI — Keyboard Shortcuts & Security", false);
+    let block = theme.modal_block("Keepr TUI - Keyboard Shortcuts & Security", false);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 

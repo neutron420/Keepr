@@ -7,19 +7,21 @@
 **Local-First, Zero-Cloud Developer Secrets Vault for Windows**
 
 <p>
-  Store, organize, inspect, and inject environment variables and application secrets from a single authenticated encrypted container — accessible via a <strong>Desktop Application</strong>, native <strong>Terminal UI (TUI)</strong>, and <strong>CLI</strong>.
+  Store, organize, inspect, and inject environment variables and application secrets from a single authenticated encrypted container - accessible via a <strong>Desktop Application</strong>, native <strong>Terminal UI (TUI)</strong>, and <strong>CLI</strong>.
 </p>
 
 <p>
-  <img src="./docs/assets/badges/rust.svg" alt="Rust 2021 Edition" />&nbsp;
-  <img src="./docs/assets/badges/tauri.svg" alt="Tauri v2 Desktop" />&nbsp;
-  <img src="./docs/assets/badges/react-ts.svg" alt="React 18 and TypeScript" />&nbsp;
-  <img src="./docs/assets/badges/ratatui.svg" alt="Ratatui Native TUI" />
-  <br />
-  <img src="./docs/assets/badges/windows.svg" alt="Windows 10 and 11 x64" />&nbsp;
-  <img src="./docs/assets/badges/crypto.svg" alt="XChaCha20 and Argon2id" />&nbsp;
-  <img src="./docs/assets/badges/offline.svg" alt="100% Offline" />&nbsp;
-  <a href="./LICENSE"><img src="./docs/assets/badges/license.svg" alt="Apache 2.0 License" /></a>
+  <img src="https://img.shields.io/badge/Rust-%23DE3F24?logo=rust&logoColor=white" alt="Rust" />
+  <img src="https://img.shields.io/badge/Tauri-%2324C8D8?logo=tauri&logoColor=white" alt="Tauri" />
+  <img src="https://img.shields.io/badge/React-%2320232A?logo=react&logoColor=%2361DAFB" alt="React" />
+  <img src="https://img.shields.io/badge/TypeScript-%233178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-%2306B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/Vite-%23646CFF?logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/Ratatui_TUI-%23059669?logo=gnubash&logoColor=white" alt="Ratatui TUI" />
+  <img src="https://img.shields.io/badge/Windows_10_%2F_11-%230078D6" alt="Windows 10 and 11" />
+  <img src="https://img.shields.io/badge/XChaCha20_%2B_Argon2id-%236B4FBB" alt="XChaCha20 and Argon2id" />
+  <img src="https://img.shields.io/badge/100%25_Offline-%2316A34A" alt="100% Offline" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/Apache_2.0-%23D22128?logo=apache&logoColor=white" alt="Apache 2.0 License" /></a>
 </p>
 
 <p>
@@ -43,7 +45,7 @@
 
 **Keepr** is an open-source, offline-first developer secrets manager designed specifically around security and ergonomics on Windows 10 and Windows 11. Instead of leaving plaintext `.env` files scattered across repositories or uploading credentials to remote cloud SaaS vaults, Keepr seals all of your projects, environments, API keys, database URLs, and configuration variables inside a single cryptographically authenticated container (`.devvault`) on your own NTFS filesystem.
 
-Every runtime surface—Desktop GUI (`keepr.exe`), Terminal UI (`vault tui`), interactive shell (`vault`), and scripted CLI (`vault <command>`)—shares the exact same Rust core cryptography, container format, file locking, and OS hardening guarantees. Once built and installed, **Keepr requires zero internet access at runtime**.
+Every runtime surface - Desktop GUI (`keepr.exe`), Terminal UI (`vault tui`), interactive shell (`vault`), and scripted CLI (`vault <command>`) - shares the exact same Rust core cryptography, container format, file locking, and OS hardening guarantees. Once built and installed, **Keepr requires zero internet access at runtime**.
 
 ---
 
@@ -51,15 +53,15 @@ Every runtime surface—Desktop GUI (`keepr.exe`), Terminal UI (`vault tui`), in
 
 Developers and small teams constantly handle high-risk credentials during local development:
 
-- **Third-Party API Credentials** — OpenAI, Stripe, GitHub, and webhook signing secrets
-- **Connection Strings & DSNs** — Local, staging, and production PostgreSQL / Redis / queue URLs
-- **Signing Keys & Local Tokens** — JWT secrets, OAuth client secrets, and service credentials
-- **Multi-Environment `.env` Files** — Keeping `development`, `staging`, `production`, or custom environments clean without plaintext files sitting on disk
+- **Third-Party API Credentials** - OpenAI, Stripe, GitHub, and webhook signing secrets
+- **Connection Strings & DSNs** - Local, staging, and production PostgreSQL / Redis / queue URLs
+- **Signing Keys & Local Tokens** - JWT secrets, OAuth client secrets, and service credentials
+- **Multi-Environment `.env` Files** - Keeping `development`, `staging`, `production`, or custom environments clean without plaintext files sitting on disk
 
 Traditional workflows introduce well-known failure modes:
-1. **Plaintext `.env` Sprawl** — Accidental Git commits, unencrypted backup syncs, or leftover shell exports leaking secrets.
-2. **Cloud SaaS Lock-In** — Requiring accounts, network availability, subscription tiers, and trusting remote multi-tenant databases.
-3. **Basic OS Keychains** — Lack project/environment grouping, conflict-aware `.env` import/export, recovery workflows, and process-level env injection.
+1. **Plaintext `.env` Sprawl** - Accidental Git commits, unencrypted backup syncs, or leftover shell exports leaking secrets.
+2. **Cloud SaaS Lock-In** - Requiring accounts, network availability, subscription tiers, and trusting remote multi-tenant databases.
+3. **Basic OS Keychains** - Lack project/environment grouping, conflict-aware `.env` import/export, recovery workflows, and process-level env injection.
 
 Keepr keeps everything **local, auditable, fast, and recoverable offline**.
 

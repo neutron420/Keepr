@@ -148,7 +148,7 @@ export const SecretTable: React.FC<SecretTableProps> = ({
               <span>{project.name}</span>
               {project.description && (
                 <span className="text-xs font-normal text-slate-500">
-                  — {project.description}
+                  - {project.description}
                 </span>
               )}
             </h1>
@@ -288,7 +288,7 @@ export const SecretTable: React.FC<SecretTableProps> = ({
                             {s.category}
                           </span>
                         ) : (
-                          <span className="text-slate-300 text-sm">—</span>
+                          <span className="text-slate-300 text-sm"> - </span>
                         )}
                       </td>
 

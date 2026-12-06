@@ -46,18 +46,18 @@ All existing non-interactive CLI subcommands (`vault status`, `vault unlock`, `v
 
 ## Screens Overview
 
-1. **Overview (`1`)** — Genuine vault metadata: file path, Vault ID, `DEVV v2` generation, Argon2id parameters, file size, session countdown, project/secret totals, and quick navigation hints.
-2. **Projects (`2`)** — Search, create, select, rename, delete (with confirmation), and add custom environments per project.
-3. **Secrets (`3`)** — Displays variables using fixed-length masks (`••••••••••••`) so secret length cannot be inferred. Metadata search matches key names and categories/tags only (never plaintext values). Pressing `r` temporarily reveals a single variable for 10 seconds without writing anything to the system clipboard, and clears immediately when moving rows, switching views, or locking.
-4. **Run (`4`)** — Parses command arguments safely without invoking shell string expansion, suspends raw/alternate console mode cleanly, injects secrets solely into the child process environment (removing `KEEPR_PASSWORD`, `DEVVAULT_PASSWORD`, `KEEPR_KEY_FILE`), restores the TUI on child exit, and revalidates session freshness.
-5. **Import (`5`)** — Validates `.env` syntax via Keepr's AST parser (`EnvParser`) and displays key names + conflict flags only (`Overwrite existing` vs `Skip existing`) with explicit confirmation for overwrites.
-6. **Export (`6`)** — Displays an explicit plaintext disk risk warning, writes exports using Windows NTFS owner-only ACLs (`Current User + SYSTEM`), and refuses file overwrites unless explicitly confirmed.
-7. **Backup (`7`)** — Creates verified encrypted `.devvault` backups, inspects backup headers/generations before restoring, performs confirmation-gated restores (automatically locking active session), and supports rotating the vault recovery code.
-8. **Settings (`8`)** — Configures genuine runtime options: session idle timeout (`5m`, `15m`, `30m`, `60m`), Dark Slate / ANSI-16 palette, Unicode / ASCII borders, reduced motion mode, mouse support toggle, and Master Password rotation.
+1. **Overview (`1`)** - Genuine vault metadata: file path, Vault ID, `DEVV v2` generation, Argon2id parameters, file size, session countdown, project/secret totals, and quick navigation hints.
+2. **Projects (`2`)** - Search, create, select, rename, delete (with confirmation), and add custom environments per project.
+3. **Secrets (`3`)** - Displays variables using fixed-length masks (`••••••••••••`) so secret length cannot be inferred. Metadata search matches key names and categories/tags only (never plaintext values). Pressing `r` temporarily reveals a single variable for 10 seconds without writing anything to the system clipboard, and clears immediately when moving rows, switching views, or locking.
+4. **Run (`4`)** - Parses command arguments safely without invoking shell string expansion, suspends raw/alternate console mode cleanly, injects secrets solely into the child process environment (removing `KEEPR_PASSWORD`, `DEVVAULT_PASSWORD`, `KEEPR_KEY_FILE`), restores the TUI on child exit, and revalidates session freshness.
+5. **Import (`5`)** - Validates `.env` syntax via Keepr's AST parser (`EnvParser`) and displays key names + conflict flags only (`Overwrite existing` vs `Skip existing`) with explicit confirmation for overwrites.
+6. **Export (`6`)** - Displays an explicit plaintext disk risk warning, writes exports using Windows NTFS owner-only ACLs (`Current User + SYSTEM`), and refuses file overwrites unless explicitly confirmed.
+7. **Backup (`7`)** - Creates verified encrypted `.devvault` backups, inspects backup headers/generations before restoring, performs confirmation-gated restores (automatically locking active session), and supports rotating the vault recovery code.
+8. **Settings (`8`)** - Configures genuine runtime options: session idle timeout (`5m`, `15m`, `30m`, `60m`), Dark Slate / ANSI-16 palette, Unicode / ASCII borders, reduced motion mode, mouse support toggle, and Master Password rotation.
 
 ## Security Architecture & Terminal Caveats
 
 - **Automatic Locking:** Triggers on idle timeout expiration and Windows desktop lock / sleep / remote-disconnect events (`WM_WTSSESSION_CHANGE` / `WM_POWERBROADCAST`).
 - **Stale Background Results:** Argon2id unlock/setup tasks run asynchronously and tag responses with session generation counters so cancelled or locked sessions drop late cryptographic results immediately.
 - **Control Character Sanitization:** Untrusted project names, keys, paths, and error strings have ANSI CSI/OSC escape sequences and C0/C1 control characters stripped before rendering.
-- **Windows Terminal Scrollback:** `vault tui` runs inside the alternate console screen buffer and clears all session memory upon exit. However, host terminal software features such as Windows Terminal screen capture, OS accessibility trees, or crash dumps outside process memory remain outside Keepr's user-mode control—keep `Secret Reveal` brief in shared environments.
+- **Windows Terminal Scrollback:** `vault tui` runs inside the alternate console screen buffer and clears all session memory upon exit. However, host terminal software features such as Windows Terminal screen capture, OS accessibility trees, or crash dumps outside process memory remain outside Keepr's user-mode control - keep `Secret Reveal` brief in shared environments.

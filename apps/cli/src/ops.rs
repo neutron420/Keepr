@@ -570,7 +570,7 @@ pub fn spawn_injected_shell(
 ) -> VaultResult<i32> {
     let shell_cmd = default_user_shell();
     eprintln!(
-        "\n{}{}  Keepr Injected Shell{} — {}{}{} [{}] ({} variables loaded in child RAM)",
+        "\n{}{}  Keepr Injected Shell{} - {}{}{} [{}] ({} variables loaded in child RAM)",
         style::BOLD,
         style::CYAN,
         style::RESET,

@@ -189,7 +189,7 @@ fn stale_background_worker_response_does_not_unlock_after_cancel_or_lock() {
     assert!(!ctrlr.state.unlock.busy);
     assert!(ctrlr.state.pending_worker_id.is_none());
 
-    // Worker finishes late with valid decrypted payload — MUST be dropped/ignored!
+    // Worker finishes late with valid decrypted payload - MUST be dropped/ignored!
     let late_success = LocalVaultService::unlock_with_password_blocking(
         &vault_path,
         None,

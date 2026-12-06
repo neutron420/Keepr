@@ -245,7 +245,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="mb-6 text-center">
                 <h1 className="text-2xl font-semibold text-zinc-900">Save your recovery key</h1>
                 <p className="mt-2 text-sm text-zinc-600">
-                  Store this 256-bit emergency key offline — it is the only way to recover your
+                  Store this 256-bit emergency key offline - it is the only way to recover your
                   vault if you forget your password.
                 </p>
               </div>

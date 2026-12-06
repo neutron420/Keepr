@@ -10,25 +10,25 @@ const LATENCY_SERIES = [
   {
     key: "p99",
     label: "Peak",
-    tooltip: "Peak (P99) — Slowest 1% of vault operations",
+    tooltip: "Peak (P99) - Slowest 1% of vault operations",
     color: "#D41F12",
   },
   {
     key: "p95",
     label: "Heavy",
-    tooltip: "Heavy Load (P95) — 95th percentile response time",
+    tooltip: "Heavy Load (P95) - 95th percentile response time",
     color: "#F37A00",
   },
   {
     key: "p75",
     label: "Busy",
-    tooltip: "Busy Load (P75) — 75th percentile response time",
+    tooltip: "Busy Load (P75) - 75th percentile response time",
     color: "#62C9D4",
   },
   {
     key: "p50",
     label: "Typical",
-    tooltip: "Typical / Median (P50) — Everyday vault speed",
+    tooltip: "Typical / Median (P50) - Everyday vault speed",
     color: "#007292",
   },
 ] as const;

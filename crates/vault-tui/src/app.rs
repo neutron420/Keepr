@@ -1303,7 +1303,7 @@ impl AppController {
                 self.refresh_workspace_snapshot();
                 self.state.notify(
                     NotificationLevel::Warning,
-                    "Recovery code rotated — record new code before leaving screen",
+                    "Recovery code rotated - record new code before leaving screen",
                 );
             }
             Err(e) => {

@@ -71,7 +71,7 @@ pub fn render_recovery_box(recovery_code: &str) {
         BOLD, YELLOW, RESET
     );
     eprintln!(
-        "  {}{}│  EMERGENCY RECOVERY CODE — STORE THIS SAFELY OFFLINE       │{}",
+        "  {}{}│  EMERGENCY RECOVERY CODE - STORE THIS SAFELY OFFLINE       │{}",
         BOLD, YELLOW, RESET
     );
     eprintln!(

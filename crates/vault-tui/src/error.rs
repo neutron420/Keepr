@@ -58,7 +58,7 @@ pub fn format_bytes_human(bytes: u64) -> String {
 
 pub fn format_timestamp_utc(epoch: u64) -> String {
     if epoch == 0 {
-        return "—".to_string();
+        return " - ".to_string();
     }
     let secs = epoch as i64;
     let days = secs.div_euclid(86400);

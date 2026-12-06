@@ -131,7 +131,7 @@ function getProjectTier(project: Project): ProjectTier {
 }
 
 function formatEpochDate(epochSecs: number): string {
-  if (!epochSecs) return "—";
+  if (!epochSecs) return " - ";
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
