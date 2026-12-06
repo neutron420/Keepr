@@ -1,8 +1,8 @@
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event as CrosstermEvent, KeyEvent, MouseEvent};
+use crossterm::event::{self, Event as CrosstermEvent, KeyEvent, MouseEvent, MouseEventKind};
 use vault_common::VaultResult;
 use vault_platform::SessionLockTrigger;
 
@@ -45,33 +45,41 @@ impl EventBus {
         let input_tx = tx.clone();
         let input_thread = thread::Builder::new()
             .name("keepr-tui-events".to_string())
-            .spawn(move || loop {
-                match event::poll(tick_rate) {
-                    Ok(true) => match event::read() {
-                        Ok(CrosstermEvent::Key(k)) => {
-                            if input_tx.send(AppEvent::Key(k)).is_err() {
-                                break;
+            .spawn(move || {
+                let mut last_tick = Instant::now();
+                loop {
+                    let timeout = tick_rate.saturating_sub(last_tick.elapsed());
+                    match event::poll(timeout) {
+                        Ok(true) => match event::read() {
+                            Ok(CrosstermEvent::Key(k)) => {
+                                if input_tx.send(AppEvent::Key(k)).is_err() {
+                                    break;
+                                }
                             }
-                        }
-                        Ok(CrosstermEvent::Mouse(m)) => {
-                            if input_tx.send(AppEvent::Mouse(m)).is_err() {
-                                break;
+                            Ok(CrosstermEvent::Mouse(m)) => {
+                                if !matches!(m.kind, MouseEventKind::Moved)
+                                    && input_tx.send(AppEvent::Mouse(m)).is_err()
+                                {
+                                    break;
+                                }
                             }
-                        }
-                        Ok(CrosstermEvent::Resize(w, h)) => {
-                            if input_tx.send(AppEvent::Resize(w, h)).is_err() {
-                                break;
+                            Ok(CrosstermEvent::Resize(w, h)) => {
+                                if input_tx.send(AppEvent::Resize(w, h)).is_err() {
+                                    break;
+                                }
                             }
-                        }
-                        Ok(_) => {}
+                            Ok(_) => {}
+                            Err(_) => break,
+                        },
+                        Ok(false) => {}
                         Err(_) => break,
-                    },
-                    Ok(false) => {
+                    }
+                    if last_tick.elapsed() >= tick_rate {
+                        last_tick = Instant::now();
                         if input_tx.send(AppEvent::Tick).is_err() {
                             break;
                         }
                     }
-                    Err(_) => break,
                 }
             })
             .expect("spawn TUI event loop thread");

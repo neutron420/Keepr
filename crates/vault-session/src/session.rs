@@ -103,6 +103,13 @@ impl SessionManager {
         self.vault.as_ref().ok_or(VaultError::SessionLocked)
     }
 
+    pub fn vault_peek(&mut self) -> VaultResult<&Vault> {
+        if !self.is_unlocked() {
+            return Err(VaultError::SessionLocked);
+        }
+        self.vault.as_ref().ok_or(VaultError::SessionLocked)
+    }
+
     pub fn vault_mut(&mut self) -> VaultResult<&mut Vault> {
         if !self.is_unlocked() {
             return Err(VaultError::SessionLocked);

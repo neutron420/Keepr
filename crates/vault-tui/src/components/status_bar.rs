@@ -54,18 +54,16 @@ pub fn render_status_bar(frame: &mut Frame, area: Rect, state: &AppState, theme:
     );
     let context_hint = match state.screen {
         ScreenId::Unlock => "Tab: Field  F2: Auth Mode  Ctrl+H: Peek  Enter: Submit  Esc: Quit",
-        ScreenId::Overview => {
-            "1-8: Screens  n: New Project  r: Reload  Ctrl+K: Palette  ?: Help  L: Lock"
-        }
+        ScreenId::Overview => "1-8: Screens  n: New Project  r: Reload  L: Lock",
         ScreenId::Projects => {
             "/: Filter  n: New  r: Rename  e: Add Env  d: Delete  Enter: Open Secrets"
         }
         ScreenId::Secrets => "/: Search  v: Env  a: Add  e: Edit  r: Reveal (10s)  d: Delete",
-        ScreenId::Run => "Tab: Command/Launch  v: Env  Enter: Run Child Command",
-        ScreenId::Import => "Tab: Field  Enter: Action  v: Env  Ctrl+K: Palette",
-        ScreenId::Export => "Tab: Field  Space: Overwrite  v: Env  Enter: Export",
-        ScreenId::Backup => "Tab: Field  Enter: Action  Ctrl+R: Rotate Recovery Code",
-        ScreenId::Settings => "Up/Down: Select  Enter/Space: Toggle/Edit  L: Lock  q: Quit",
+        ScreenId::Run => "Tab: Command/Launch  Alt+V: Env  Enter: Run Child Command",
+        ScreenId::Import => "Tab: Field  Alt+V: Env  Enter: Action",
+        ScreenId::Export => "Tab: Field  Space: Overwrite  Alt+V: Env  Enter: Export",
+        ScreenId::Backup => "Tab: Field  Enter: Action",
+        ScreenId::Settings => "Up/Down: Select  Enter/Space: Toggle/Edit  L: Lock",
     };
 
     let global = "  Ctrl+K Commands   ? Help   q Quit ";

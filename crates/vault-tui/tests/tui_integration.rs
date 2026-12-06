@@ -555,3 +555,28 @@ fn key_file_auth_backup_restore_password_change_and_ui_ansi_sanitization() {
     ctrlr.handle_key(key(KeyCode::Enter));
     assert!(ctrlr.state.overview.unlocked);
 }
+
+#[test]
+fn idle_countdown_decrements_across_ticks_without_resetting() {
+    let tmp = tempdir().unwrap();
+    let (vault_path, _) = create_test_vault(&tmp, "TimerCountdown!123");
+
+    let service = LocalVaultService::new(vault_path, None, Duration::from_secs(10));
+    let mut ctrlr = AppController::new(service, None, None);
+    type_text(&mut ctrlr, "TimerCountdown!123");
+    ctrlr.handle_key(key(KeyCode::Enter));
+    assert!(ctrlr.state.overview.unlocked);
+
+    let initial = ctrlr.state.overview.idle_remaining_secs;
+    assert!(initial <= 10);
+
+    std::thread::sleep(Duration::from_millis(1150));
+    ctrlr.on_tick();
+    let after_wait = ctrlr.state.overview.idle_remaining_secs;
+    assert!(
+        after_wait < initial,
+        "expected idle_remaining_secs to drop from {} across ticks, got {}",
+        initial,
+        after_wait
+    );
+}

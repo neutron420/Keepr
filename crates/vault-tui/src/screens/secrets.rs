@@ -57,7 +57,7 @@ pub fn render_secrets_screen(frame: &mut Frame, area: Rect, state: &AppState, th
     if state.active_project.is_none() {
         frame.render_widget(
             Paragraph::new(Span::styled(
-                "  No project selected. Open [2] Projects and select or create a project.",
+                "  No project selected. Press 'n' to create one, or open [5] Import to import a .env file.",
                 theme.muted(),
             )),
             inner,

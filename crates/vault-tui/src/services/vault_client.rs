@@ -200,6 +200,14 @@ impl LocalVaultService {
             .set_idle_timeout(Duration::from_secs(secs.max(60)));
     }
 
+    pub fn remaining_idle_secs(&self) -> u64 {
+        self.session.remaining_idle_secs()
+    }
+
+    pub fn touch(&mut self) {
+        let _ = self.session.touch();
+    }
+
     pub fn lock(&mut self) {
         self.session.lock();
         self.last_payload_nonce = None;
@@ -327,7 +335,7 @@ impl LocalVaultService {
         };
 
         let (project_count, secret_count) = if unlocked {
-            match self.session.vault() {
+            match self.session.vault_peek() {
                 Ok(v) => {
                     let p_cnt = v.projects.len();
                     let s_cnt = v

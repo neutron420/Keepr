@@ -82,7 +82,7 @@ impl AppController {
         }
 
         if self.state.overview.unlocked {
-            self.state.overview.idle_remaining_secs = self.service.overview().idle_remaining_secs;
+            self.state.overview.idle_remaining_secs = self.service.remaining_idle_secs();
         }
     }
 
@@ -218,6 +218,7 @@ impl AppController {
         }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                self.service.touch();
                 if terminal_width >= 78 && mouse.column < 18 && mouse.row >= 2 {
                     let idx = (mouse.row - 2) as usize;
                     if let Some(&screen) = NAV_SCREENS.get(idx) {
@@ -283,6 +284,9 @@ impl AppController {
             ));
             return;
         }
+
+        self.service.touch();
+        self.state.overview.idle_remaining_secs = self.service.remaining_idle_secs();
 
         if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('r')) {
             self.sync_disk_now();
@@ -857,13 +861,14 @@ impl AppController {
                 self.state.cycle_environment();
                 self.refresh_secrets_list();
             }
+            KeyCode::Char('n') => self.open_create_project_modal(),
             KeyCode::Char('a') => {
                 if self.state.active_project.is_some() {
                     self.state.modal = ModalState::Secret(SecretModalState::new_create());
                 } else {
                     self.state.notify(
                         NotificationLevel::Warning,
-                        "Select or create a project first",
+                        "Select or create a project first (press n)",
                     );
                 }
             }
