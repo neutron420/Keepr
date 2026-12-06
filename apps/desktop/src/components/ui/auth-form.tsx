@@ -1,3 +1,4 @@
+import { copySensitiveText } from "../../api";
 "use client";
 
 import * as React from "react";
@@ -220,7 +221,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
 
   const handleCopyRecovery = async () => {
     if (!generatedRecoveryCode) return;
-    await navigator.clipboard.writeText(generatedRecoveryCode);
+    await copySensitiveText(generatedRecoveryCode);
     setCopiedRecovery(true);
     setTimeout(() => setCopiedRecovery(false), 3000);
   };

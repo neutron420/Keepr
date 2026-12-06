@@ -1,5 +1,7 @@
 # DevVault Threat Model (STRIDE & Attack-Tree Analysis)
 
+The tables below describe the design. For the implemented Windows release, consult [the security findings](SECURITY_FINDINGS.md). The current CLI uses direct file access. The active Windows session key uses a locked page. Sensitive clipboard items expire after 30 seconds while Keepr is running.
+
 ## 1. System Scope & Assets
 
 ### Assets

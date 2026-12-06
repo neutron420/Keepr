@@ -1,5 +1,5 @@
 use rand::RngCore;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use vault_common::{VaultError, VaultId, VaultResult};
@@ -21,6 +21,23 @@ impl StorageEngine {
 
     pub fn vault_path(&self) -> &Path {
         &self.vault_path
+    }
+
+    /// Hold across a vault read, modification, and replacement. The sidecar
+    /// stays in place so concurrent writers always lock the same file.
+    pub fn lock_writer(&self) -> VaultResult<File> {
+        if let Some(parent) = self.vault_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut name = self.vault_path.as_os_str().to_owned();
+        name.push(".lock");
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        let file = options.open(Path::new(&name))?;
+        file.try_lock().map_err(|e| VaultError::Storage(format!(
+            "Could not lock vault for writing; retry after other Keepr operations finish ({e})"
+        )))?;
+        Ok(file)
     }
 
     /// Check if the vault file exists on disk.
@@ -63,13 +80,16 @@ impl StorageEngine {
         header: &VaultHeader,
         payload_ciphertext: &[u8],
     ) -> VaultResult<()> {
-        let serialized =
-            serialize_vault_file_with_version(format_version, vault_id, header, payload_ciphertext)?;
+        let serialized = serialize_vault_file_with_version(
+            format_version,
+            vault_id,
+            header,
+            payload_ciphertext,
+        )?;
         self.write_atomic_bytes(&serialized)
     }
 
     fn write_atomic_bytes(&self, serialized: &[u8]) -> VaultResult<()> {
-
         let parent_dir = self.vault_path.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent_dir)?;
 
@@ -86,36 +106,21 @@ impl StorageEngine {
         );
         let tmp_path = parent_dir.join(tmp_name);
 
-        // 2. Write data and force sync to media
-        {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp_path)?;
-
-            file.write_all(&serialized)?;
-            file.flush()?;
+        let mut file = vault_platform::create_private_file(&tmp_path)?;
+        let result = (|| {
+            file.write_all(serialized)?;
             file.sync_all()?;
-        }
-
-        // Apply restrictive ACLs from platform layer
-        let _ = vault_platform::secure_file_permissions(&tmp_path);
-
-        // 3. Atomically replace target file
-        // On Windows, if target exists, std::fs::rename might fail if not handled properly.
-        // We perform a safe atomic swap.
-        if let Err(e) = atomic_rename(&tmp_path, &self.vault_path) {
+            drop(file);
+            fs::rename(&tmp_path, &self.vault_path)
+        })();
+        if let Err(error) = result {
             let _ = fs::remove_file(&tmp_path);
-            return Err(VaultError::Storage(format!(
-                "Failed to atomically commit vault file: {}",
-                e
-            )));
+            return Err(error.into());
         }
-
         Ok(())
     }
 
-    /// Create an authenticated backup copy of the current vault file.
+    /// Copy the structurally validated vault bytes into a private backup.
     pub fn create_backup<P: AsRef<Path>>(&self, backup_path: P) -> VaultResult<()> {
         if !self.exists() {
             return Err(VaultError::Storage(
@@ -123,41 +128,23 @@ impl StorageEngine {
             ));
         }
 
-        // Verify current vault integrity before creating backup
-        let _ = self.load()?;
+        let data = fs::read(&self.vault_path)?;
+        parse_vault_file(&data)?;
+        StorageEngine::new(backup_path.as_ref()).write_atomic_bytes(&data)
+    }
 
-        let mut src = File::open(&self.vault_path)?;
-        let mut data = Vec::new();
-        src.read_to_end(&mut data)?;
-
-        let backup_ref = backup_path.as_ref();
-        if let Some(parent) = backup_ref.parent() {
-            fs::create_dir_all(parent)?;
-        }
-
-        let mut dest = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(backup_ref)?;
-
-        dest.write_all(&data)?;
-        dest.flush()?;
-        dest.sync_all()?;
-
+    /// Remove the vault only after its private backup has been committed.
+    pub fn backup_and_remove(&self, backup_path: &Path) -> VaultResult<()> {
+        self.create_backup(backup_path)?;
+        fs::remove_file(&self.vault_path)?;
         Ok(())
     }
 
     /// Restore from backup after verifying integrity.
     pub fn restore_from_backup<P: AsRef<Path>>(&self, backup_path: P) -> VaultResult<()> {
-        let mut file = File::open(backup_path.as_ref())?;
-        let mut data = Vec::new();
-        file.read_to_end(&mut data)?;
-
-        // Validate structure before writing to primary location
-        let (env, header, payload) = parse_vault_file(&data)?;
-
-        self.commit_atomic(&env.vault_id, &header, &payload)
+        let data = fs::read(backup_path)?;
+        parse_vault_file(&data)?;
+        self.write_atomic_bytes(&data)
     }
 
     /// Clean up any leftover `.tmp.*` files from interrupted writes.
@@ -185,39 +172,6 @@ impl StorageEngine {
         }
 
         Ok(())
-    }
-}
-
-/// Helper function to perform robust replacement across platforms.
-fn atomic_rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    {
-        // On Windows std::fs::rename fails if destination exists.
-        // We handle target replacement safely.
-        if to.exists() {
-            let mut nonce = [0u8; 8];
-            rand::rngs::OsRng.fill_bytes(&mut nonce);
-            let backup_target = to.with_extension(format!("old.{}", hex_encode(&nonce)));
-            fs::rename(to, &backup_target)?;
-            match fs::rename(from, to) {
-                Ok(()) => {
-                    let _ = fs::remove_file(backup_target);
-                    Ok(())
-                }
-                Err(e) => {
-                    // Revert
-                    let _ = fs::rename(&backup_target, to);
-                    Err(e)
-                }
-            }
-        } else {
-            fs::rename(from, to)
-        }
-    }
-
-    #[cfg(not(windows))]
-    {
-        fs::rename(from, to)
     }
 }
 
@@ -279,8 +233,13 @@ mod tests {
         engine.create_backup(&backup_path).unwrap();
         assert!(backup_path.exists());
 
-        // Remove original and restore from backup
-        fs::remove_file(&vault_file).unwrap();
+        // A failed reset backup must preserve the original bytes.
+        let original = fs::read(&vault_file).unwrap();
+        assert!(engine
+            .backup_and_remove(&backup_path.join("invalid"))
+            .is_err());
+        assert_eq!(fs::read(&vault_file).unwrap(), original);
+        engine.backup_and_remove(&backup_path).unwrap();
         assert!(!engine.exists());
 
         engine.restore_from_backup(&backup_path).unwrap();

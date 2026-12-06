@@ -2,14 +2,14 @@ use std::time::{Duration, Instant};
 use vault_common::{ProjectId, SecretId, SecretString, VaultError, VaultId, VaultResult};
 use vault_core::models::Vault;
 use vault_crypto::DataEncryptionKey;
-use zeroize::Zeroize;
+use vault_platform::session_key::SessionKey;
 
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60); // 15 minutes
 
 /// Centralized Session Manager that is the sole owner of the in-memory unsealed DEK.
 pub struct SessionManager {
     vault_id: Option<VaultId>,
-    dek: Option<DataEncryptionKey>,
+    dek: Option<SessionKey>,
     vault: Option<Vault>,
     last_activity: Instant,
     idle_timeout: Duration,
@@ -64,18 +64,18 @@ impl SessionManager {
     }
 
     /// Unlock the session with authenticated DEK and decrypted Vault data.
-    pub fn unlock(&mut self, vault_id: VaultId, dek: DataEncryptionKey, vault: Vault) {
+    pub fn unlock(&mut self, vault_id: VaultId, dek: DataEncryptionKey, vault: Vault) -> VaultResult<()> {
+        self.lock();
+        self.dek = Some(SessionKey::new(dek)?);
         self.vault_id = Some(vault_id);
-        self.dek = Some(dek);
         self.vault = Some(vault);
         self.last_activity = Instant::now();
+        Ok(())
     }
 
     /// Invalidate the session, securely zeroize the DEK, and drop unsealed vault data.
     pub fn lock(&mut self) {
-        if let Some(mut dek) = self.dek.take() {
-            dek.zeroize();
-        }
+        self.dek = None;
         self.vault_id = None;
         self.vault = None;
         self.last_activity = Instant::now();
@@ -114,7 +114,7 @@ impl SessionManager {
             return Err(VaultError::SessionLocked);
         }
         self.touch()?;
-        self.dek.as_ref().ok_or(VaultError::SessionLocked)
+        self.dek.as_deref().ok_or(VaultError::SessionLocked)
     }
 
     /// Reveal a single secret value by ProjectId and SecretId.
@@ -176,7 +176,7 @@ mod tests {
         let dek = DataEncryptionKey::generate();
         let vault = Vault::new(vid);
 
-        session.unlock(vid, dek, vault);
+        session.unlock(vid, dek, vault).unwrap();
         assert!(session.is_unlocked());
         assert!(session.vault().is_ok());
 
@@ -188,7 +188,7 @@ mod tests {
         // Re-unlock and test idle timeout
         let dek2 = DataEncryptionKey::generate();
         let vault2 = Vault::new(vid);
-        session.unlock(vid, dek2, vault2);
+        session.unlock(vid, dek2, vault2).unwrap();
         assert!(session.is_unlocked());
 
         std::thread::sleep(Duration::from_millis(60));

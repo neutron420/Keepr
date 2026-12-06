@@ -59,8 +59,13 @@ fn test_backup_and_recovery_flow() {
     let backup_path = dir.path().join("backups").join("vault.bak");
     let engine = StorageEngine::new(&vault_path);
 
-    let (vid, header, _dek, _rec, ciphertext) =
+    let (vid, mut header, dek, recovery, _) =
         Lifecycle::initialize_vault("backup-pass", None, 1000).unwrap();
+    let mut vault = vault_core::models::Vault::new(vid);
+    let mut project = vault_core::models::Project::new("review", None, 1000).unwrap();
+    project.set_variable("development", "MARKER", "disposable-check".into(), true, None, 1000).unwrap();
+    vault.add_project(project).unwrap();
+    let ciphertext = Lifecycle::seal_payload_v2(&mut header, &vid, &dek, &vault, 1001).unwrap();
     engine.commit_atomic(&vid, &header, &ciphertext).unwrap();
 
     // Create backup
@@ -78,7 +83,13 @@ fn test_backup_and_recovery_flow() {
     // Validate restored vault
     let (env, loaded_header, loaded_payload) = engine.load().unwrap();
     assert_eq!(env.vault_id, vid);
-    assert_eq!(loaded_header.generation, 1);
+    assert_eq!(loaded_header.generation, header.generation);
+    let (_, recovered) = Lifecycle::unlock_with_recovery(
+        &loaded_header, &vid, env.format_version, &recovery.to_formatted_code(), &loaded_payload
+    ).unwrap();
+    let vars = recovered.get_project_by_name("review").unwrap()
+        .get_environment_variables("development").unwrap();
+    assert_eq!(vars[0].value.expose_secret(), "disposable-check");
     assert_eq!(loaded_payload, ciphertext);
 }
 

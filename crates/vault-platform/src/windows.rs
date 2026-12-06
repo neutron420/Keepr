@@ -16,72 +16,102 @@ pub enum SessionLockTrigger {
     SystemSuspend,
 }
 
-/// Apply restrictive NTFS ACLs granting Full Control to current user and SYSTEM only.
-pub fn secure_file_permissions(path: &Path) -> VaultResult<()> {
+/// Create an empty file and restrict access before returning its write handle.
+pub fn create_private_file(path: &Path) -> VaultResult<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
     #[cfg(windows)]
     {
-        use std::ffi::CString;
-        use windows_sys::Win32::Security::Authorization::*;
-
-        let path_str = path
-            .to_str()
-            .ok_or_else(|| VaultError::Platform("Path contains invalid UTF-8 characters".into()))?;
-        let c_path = CString::new(path_str).map_err(|e| VaultError::Platform(e.to_string()))?;
-
-        // SDDL string:
-        // D:P = Protected DACL (inheritance blocked)
-        // (A;;FA;;;OW) = Allow Full Access to Owner Rights
-        // (A;;FA;;;SY) = Allow Full Access to Local System
-        let sddl = CString::new("D:P(A;;FA;;;OW)(A;;FA;;;SY)")
-            .map_err(|e| VaultError::Platform(e.to_string()))?;
-
-        unsafe {
-            let mut p_sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-            if ConvertStringSecurityDescriptorToSecurityDescriptorA(
-                sddl.as_ptr() as *const u8,
-                SDDL_REVISION_1,
-                &mut p_sd,
-                std::ptr::null_mut(),
-            ) == 0
-            {
-                return Err(VaultError::Platform(
-                    "Failed to create security descriptor".into(),
-                ));
-            }
-
-            let mut dacl_present = 0;
-            let mut p_dacl: *mut ACL = std::ptr::null_mut();
-            let mut dacl_defaulted = 0;
-
-            GetSecurityDescriptorDacl(p_sd, &mut dacl_present, &mut p_dacl, &mut dacl_defaulted);
-
-            let res = SetNamedSecurityInfoA(
-                c_path.as_ptr() as *mut u8,
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                p_dacl,
-                std::ptr::null_mut(),
-            );
-
-            windows_sys::Win32::Foundation::LocalFree(p_sd as _);
-
-            if res != 0 {
-                return Err(VaultError::Platform(format!(
-                    "SetNamedSecurityInfo failed with code {}",
-                    res
-                )));
-            }
-        }
-        Ok(())
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+        use windows_sys::Win32::Storage::FileSystem::WRITE_DAC;
+        options
+            .access_mode(GENERIC_READ | GENERIC_WRITE | WRITE_DAC)
+            .share_mode(0);
     }
+    let file = options.open(path)?;
+    #[cfg(windows)]
+    if let Err(error) = protect_file(&file) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(file)
+}
 
-    #[cfg(not(windows))]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = std::fs::Permissions::from_mode(0o600);
-        std::fs::set_permissions(path, perms).map_err(|e| VaultError::Platform(e.to_string()))
+#[cfg(windows)]
+fn protect_file(file: &std::fs::File) -> VaultResult<()> {
+    use std::os::windows::io::AsRawHandle;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::Security::Authorization::*;
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+
+    let handle = file.as_raw_handle();
+    unsafe {
+        let mut flags = 0;
+        if GetVolumeInformationByHandleW(
+            handle,
+            null_mut(),
+            0,
+            null_mut(),
+            null_mut(),
+            &mut flags,
+            null_mut(),
+            0,
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if flags & 0x8 == 0 {
+            // FILE_PERSISTENT_ACLS
+            return Err(VaultError::Platform(
+                "Destination does not support persistent file permissions".into(),
+            ));
+        }
+        let mut descriptor = null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorA(
+            b"D:P(A;;FA;;;OW)(A;;FA;;;SY)\0".as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let mut acl = null_mut();
+        let mut present = 0;
+        let mut defaulted = 0;
+        let result =
+            if GetSecurityDescriptorDacl(descriptor, &mut present, &mut acl, &mut defaulted) == 0
+                || present == 0
+                || acl.is_null()
+            {
+                Err(VaultError::Platform(
+                    "Missing private file access rules".into(),
+                ))
+            } else {
+                let code = SetSecurityInfo(
+                    handle,
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    null_mut(),
+                    null_mut(),
+                    acl,
+                    null_mut(),
+                );
+                if code == 0 {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::from_raw_os_error(code as i32).into())
+                }
+            };
+        windows_sys::Win32::Foundation::LocalFree(descriptor);
+        result
     }
 }
 

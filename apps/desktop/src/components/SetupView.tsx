@@ -1,3 +1,4 @@
+import { copySensitiveText } from "../api";
 import React, { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -77,7 +78,7 @@ export const SetupView: React.FC<SetupViewProps> = ({ onSetupSuccess }) => {
   };
 
   const handleCopyRecovery = async () => {
-    await navigator.clipboard.writeText(recoveryCode);
+    await copySensitiveText(recoveryCode);
     setCopied(true);
     setTimeout(() => setCopied(false), 3000);
   };

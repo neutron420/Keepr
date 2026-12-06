@@ -1,3 +1,4 @@
+import { copySensitiveText } from "../api";
 import React, { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -88,7 +89,7 @@ export const SecretTable: React.FC<SecretTableProps> = ({
         val = await api.revealSecret(project.name, activeEnv, s.key);
         onSecretActivity?.();
       }
-      await navigator.clipboard.writeText(val);
+      await copySensitiveText(val);
       setCopiedKey(s.key);
       setTimeout(() => setCopiedKey(null), 3000);
     } catch (err) {

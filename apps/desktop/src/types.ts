@@ -53,8 +53,8 @@ export interface IntegrityReport {
   valid_magic: boolean;
   valid_envelope: boolean;
   valid_header_cbor: boolean;
-  valid_header_hash: boolean;
-  valid_payload_auth?: boolean;
+  valid_header_hash: boolean | null;
+  valid_payload_auth: boolean | null;
   error_message?: string;
 }
 

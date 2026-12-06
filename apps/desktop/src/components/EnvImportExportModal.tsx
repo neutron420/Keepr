@@ -1,3 +1,4 @@
+import { copySensitiveText } from "../api";
 import React, { useEffect, useId, useState } from "react";
 import { ArrowRightIcon, CheckIcon, CopyIcon, DownloadIcon, FileTextIcon, UploadIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -84,7 +85,7 @@ export const EnvImportExportModal: React.FC<EnvImportExportModalProps> = ({
   };
 
   const handleCopyExport = async () => {
-    await navigator.clipboard.writeText(exportContent);
+    await copySensitiveText(exportContent);
     setCopied(true);
     toast.success("Exported .env copied to clipboard", {
       description: `${projectName} · ${envName}`,

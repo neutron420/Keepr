@@ -2088,6 +2088,7 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "uuid",
  "vault-common",
  "vault-core",
@@ -2095,6 +2096,7 @@ dependencies = [
  "vault-platform",
  "vault-session",
  "vault-storage",
+ "windows-sys 0.59.0",
  "zeroize",
 ]
 
@@ -4514,6 +4516,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 1.0.69",
  "vault-common",
+ "vault-crypto",
  "windows",
  "windows-core",
  "windows-sys 0.59.0",
@@ -4528,6 +4531,7 @@ dependencies = [
  "vault-common",
  "vault-core",
  "vault-crypto",
+ "vault-platform",
  "zeroize",
 ]
 

@@ -760,6 +760,7 @@ export function DashboardShell({
               >
                 {selectedProject ? (
                   <SecretTable
+                    key={JSON.stringify([selectedProject.id, activeEnv])}
                     project={selectedProject}
                     secrets={secrets}
                     activeEnv={activeEnv}

@@ -289,7 +289,12 @@ fn test_v1_legacy_vault_upgrade_to_v2_and_windows_hello_preserves_recovery() {
     };
 
     let v1_bytes = serialize_vault_file_with_version(1, &vid, &header, &p_ct).unwrap();
-    let (env_v1, hdr_v1, pay_v1) = parse_vault_file(&v1_bytes).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("legacy.bak");
+    std::fs::write(&backup, &v1_bytes).unwrap();
+    let restored = vault_storage::StorageEngine::new(dir.path().join("restored.devvault"));
+    restored.restore_from_backup(&backup).unwrap();
+    let (env_v1, hdr_v1, pay_v1) = restored.load().unwrap();
     assert_eq!(env_v1.format_version, 1);
 
     let (v1_dek, v1_vault) = Lifecycle::unlock_with_password(

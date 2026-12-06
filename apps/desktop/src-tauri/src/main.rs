@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod clipboard;
 mod state;
 
 use state::AppState;
@@ -66,7 +67,14 @@ fn main() {
 
             Ok(())
         })
+        .on_window_event(|_window, event| {
+            #[cfg(windows)]
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                clipboard::clear_current();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            clipboard::copy_sensitive_text,
             commands::get_vault_status,
             commands::get_windows_hello_status,
             commands::setup_vault,

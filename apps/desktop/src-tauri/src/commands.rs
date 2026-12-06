@@ -67,6 +67,25 @@ fn parent_hwnd_for_app(app: &AppHandle) -> Option<isize> {
     }
 }
 
+/// Other processes can update this vault while the desktop session is open.
+/// Callers hold the file's writer lock through the subsequent commit.
+fn reload_for_edit(
+    storage: &StorageEngine,
+    session: &mut vault_session::SessionManager,
+) -> VaultResult<(vault_core::format::EnvelopeHeader, VaultHeader)> {
+    let (env, header, ciphertext) = storage.load()?;
+    let aad = header.payload_aad(&env.vault_id, env.format_version)?;
+    let plaintext = Zeroizing::new(vault_crypto::decrypt_payload(
+        session.dek()?, &header.payload_nonce, &ciphertext, &aad,
+    )?);
+    let latest = Vault::from_payload_bytes(&plaintext)?;
+    if latest.id != session.vault()?.id || latest.id != env.vault_id {
+        return Err(VaultError::Storage("Vault changed. Lock and reopen it before editing.".into()));
+    }
+    *session.vault_mut()? = latest;
+    Ok((env, header))
+}
+
 fn commit_active_vault(
     storage: &StorageEngine,
     vault_id: &VaultId,
@@ -155,7 +174,7 @@ pub struct IntegrityReportDto {
     pub valid_magic: bool,
     pub valid_envelope: bool,
     pub valid_header_cbor: bool,
-    pub valid_header_hash: bool,
+    pub valid_header_hash: Option<bool>,
     pub valid_payload_auth: Option<bool>,
     pub error_message: Option<String>,
 }
@@ -299,6 +318,7 @@ pub fn setup_vault(
             }
 
             let storage = state.storage.lock();
+            let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
             if storage.exists() {
                 return Err("A vault already exists at the configured path".into());
             }
@@ -313,15 +333,12 @@ pub fn setup_vault(
             )
             .map_err(|e| e.to_string())?;
 
-            storage
-                .commit_atomic(&vid, &header, &ciphertext)
-                .map_err(|e| e.to_string())?;
-
-            let _ = vault_platform::secure_file_permissions(storage.vault_path());
-
-            let empty_vault = Vault::new(vid);
             let mut session = state.session.lock();
-            session.unlock(vid, dek, empty_vault);
+            session.unlock(vid, dek, Vault::new(vid)).map_err(|e| e.to_string())?;
+            if let Err(error) = storage.commit_atomic(&vid, &header, &ciphertext) {
+                session.lock();
+                return Err(error.to_string());
+            }
 
             Ok(SetupResultDto {
                 vault_id: vid.to_string(),
@@ -361,7 +378,7 @@ pub fn unlock_vault(
                     )
                     .map_err(|e| format!("Recovery unlock failed: {}", e))?;
 
-                    session.unlock(env.vault_id, dek, vault);
+                    session.unlock(env.vault_id, dek, vault).map_err(|e| e.to_string())?;
                     return Ok(());
                 }
             }
@@ -381,7 +398,7 @@ pub fn unlock_vault(
             )
             .map_err(|_| "Invalid password or credentials".to_string())?;
 
-            session.unlock(env.vault_id, dek, vault);
+            session.unlock(env.vault_id, dek, vault).map_err(|e| e.to_string())?;
             Ok(())
         })();
 
@@ -434,7 +451,7 @@ pub async fn unlock_with_windows_hello(
         .map_err(|e| e.to_string())?;
 
         let mut session = state.session.lock();
-        session.unlock(vault_id, dek, vault);
+        session.unlock(vault_id, dek, vault).map_err(|e| e.to_string())?;
         Ok(())
     })
     .await;
@@ -508,8 +525,9 @@ pub async fn enable_windows_hello(
     // Re-acquire locks cleanly to bind the enrolled slot onto the latest vault header & payload.
     let commit_res = (|| -> Result<(), String> {
         let storage = state.storage.lock();
-        let (env, mut latest_header, _) = storage.load().map_err(|e| e.to_string())?;
+        let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
+        let (env, mut latest_header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
         if !session.is_unlocked() {
             return Err("Session locked before Windows Hello enrollment could finish".into());
         }
@@ -556,8 +574,9 @@ pub async fn disable_windows_hello(state: State<'_, AppState>) -> Result<(), Str
 
     let old_cred = {
         let storage = state.storage.lock();
-        let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+        let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
+        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let dek = session.dek().map_err(|e| e.to_string())?.clone();
         let vault = session.vault().map_err(|e| e.to_string())?.clone();
@@ -642,8 +661,9 @@ pub fn create_project(
         require_unlocked(&state)?;
 
         let storage = state.storage.lock();
-        let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+        let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
+        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let now = now_epoch_secs();
         let project = Project::new(&name, description, now).map_err(|e| e.to_string())?;
@@ -669,8 +689,9 @@ pub fn delete_project(state: State<'_, AppState>, project_name: String) -> Resul
         require_unlocked(&state)?;
 
         let storage = state.storage.lock();
-        let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+        let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
+        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let now = now_epoch_secs();
         {
@@ -779,8 +800,9 @@ pub fn set_secret(
             require_unlocked(&state)?;
 
             let storage = state.storage.lock();
-            let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+            let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
             let mut session = state.session.lock();
+            let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
             let secret_val = SecretString::from(std::mem::take(&mut value));
             let now = now_epoch_secs();
@@ -821,8 +843,9 @@ pub fn delete_secret(
         require_unlocked(&state)?;
 
         let storage = state.storage.lock();
-        let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+        let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
+        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let now = now_epoch_secs();
         {
@@ -858,8 +881,9 @@ pub fn import_env(
             require_unlocked(&state)?;
 
             let storage = state.storage.lock();
-            let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+            let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
             let mut session = state.session.lock();
+            let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
             let parsed_vars = EnvParser::parse(&content).map_err(|e| e.to_string())?;
             let count = parsed_vars.len();
@@ -942,6 +966,7 @@ pub fn change_master_password(
         }
 
         let storage = state.storage.lock();
+        let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let (env, mut header, payload_ciphertext) = storage.load().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
 
@@ -992,8 +1017,9 @@ pub fn rotate_recovery_code(state: State<'_, AppState>) -> Result<String, String
     require_unlocked(&state)?;
 
     let storage = state.storage.lock();
-    let (env, mut header, _) = storage.load().map_err(|e| e.to_string())?;
+    let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
     let mut session = state.session.lock();
+    let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
     let dek = session.dek().map_err(|e| e.to_string())?.clone();
     let vault = session.vault().map_err(|e| e.to_string())?.clone();
@@ -1038,6 +1064,7 @@ pub async fn reset_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(
 
     let wh_cred_to_delete = {
         let storage = state.storage.lock();
+        let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let cred = if storage.exists() {
             match storage.load() {
                 Ok((env, header, _)) => header
@@ -1054,10 +1081,9 @@ pub async fn reset_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(
             let vault_path = storage.vault_path();
             let parent = vault_path.parent().unwrap_or_else(|| Path::new("."));
             let backup_path =
-                parent.join(format!("vault.devvault.{}.reset.bak", now_epoch_secs()));
-            let _ = storage.create_backup(&backup_path);
-            fs::remove_file(vault_path)
-                .map_err(|e| format!("Failed to remove existing vault file: {}", e))?;
+                parent.join(format!("vault.devvault.{}.reset.bak", vault_common::VaultId::new_v4()));
+            storage.backup_and_remove(&backup_path)
+                .map_err(|e| format!("Could not complete vault reset: {}", e))?;
         }
         cred
     };
@@ -1082,7 +1108,7 @@ pub fn verify_integrity(state: State<'_, AppState>) -> Result<IntegrityReportDto
             valid_magic: false,
             valid_envelope: false,
             valid_header_cbor: false,
-            valid_header_hash: false,
+            valid_header_hash: None,
             valid_payload_auth: None,
             error_message: Some("Vault file does not exist".into()),
         });
@@ -1115,7 +1141,7 @@ pub fn verify_integrity(state: State<'_, AppState>) -> Result<IntegrityReportDto
                 valid_magic: true,
                 valid_envelope: true,
                 valid_header_cbor: true,
-                valid_header_hash: true,
+                valid_header_hash: if env.format_version >= 2 { valid_payload } else { None },
                 valid_payload_auth: valid_payload,
                 error_message: None,
             })
@@ -1124,7 +1150,7 @@ pub fn verify_integrity(state: State<'_, AppState>) -> Result<IntegrityReportDto
             valid_magic: false,
             valid_envelope: false,
             valid_header_cbor: false,
-            valid_header_hash: false,
+            valid_header_hash: None,
             valid_payload_auth: None,
             error_message: Some(e.to_string()),
         }),
@@ -1243,4 +1269,42 @@ pub fn get_dashboard_metrics(state: State<'_, AppState>) -> Result<DashboardMetr
         environment_tiers,
         growth_series,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_edit_preserves_another_writers_saved_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = StorageEngine::new(dir.path().join("review.devvault"));
+        let other = StorageEngine::new(storage.vault_path());
+        let (id, mut header, dek, _, ciphertext) =
+            Lifecycle::initialize_vault("disposable-test", None, 1).unwrap();
+        storage.commit_atomic(&id, &header, &ciphertext).unwrap();
+        let mut session = vault_session::SessionManager::default();
+        session.unlock(id, dek.clone(), Vault::new(id)).unwrap();
+
+        {
+            let _writer = other.lock_writer().unwrap();
+            assert!(storage.lock_writer().is_err());
+            let mut current = Vault::new(id);
+            current.add_project(Project::new("cli", None, 2).unwrap()).unwrap();
+            commit_active_vault(&other, &id, &mut header, &dek, &current, 2).unwrap();
+        }
+        {
+            let _writer = storage.lock_writer().unwrap();
+            let (_, mut header) = reload_for_edit(&storage, &mut session).unwrap();
+            let current = session.vault_mut().unwrap();
+            current.add_project(Project::new("desktop", None, 3).unwrap()).unwrap();
+            commit_active_vault(&storage, &id, &mut header, &dek, current, 3).unwrap();
+        }
+        let (env, header, payload) = storage.load().unwrap();
+        let (_, reopened) = Lifecycle::unlock_with_password(
+            &header, &id, env.format_version, "disposable-test", None, &payload,
+        ).unwrap();
+        assert!(reopened.get_project_by_name("cli").is_some());
+        assert!(reopened.get_project_by_name("desktop").is_some());
+    }
 }

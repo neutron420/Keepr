@@ -22,6 +22,10 @@ async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
   return await invoke<T>(cmd, args);
 }
 
+export function copySensitiveText(value: string): Promise<void> {
+  return safeInvoke<void>("copy_sensitive_text", { value });
+}
+
 export const api = {
   getStatus: async (): Promise<VaultStatus> => {
     if (!isTauriEnvironment()) {

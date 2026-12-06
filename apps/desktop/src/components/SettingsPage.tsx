@@ -1,3 +1,4 @@
+import { copySensitiveText } from "../api";
 "use client";
 
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -292,8 +293,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     value: string,
     onFlag: React.Dispatch<React.SetStateAction<boolean>>,
     toastLabel: string,
+    sensitive = false,
   ) => {
-    await navigator.clipboard.writeText(value);
+    if (sensitive) await copySensitiveText(value);
+    else await navigator.clipboard.writeText(value);
     onFlag(true);
     toast.success(toastLabel);
     setTimeout(() => onFlag(false), 2500);
@@ -1085,6 +1088,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                           newRecoveryCode,
                           setCopiedRecovery,
                           "Recovery code copied to clipboard",
+                          true,
                         )
                       }
                     >
