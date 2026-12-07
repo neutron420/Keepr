@@ -116,13 +116,18 @@ fn setup_unlock_and_recovery_flow_with_real_vault() {
     assert_eq!(ctrlr.state.screen, ScreenId::Unlock);
     assert!(!ctrlr.state.overview.vault_exists);
 
-    // Try short password mismatch check
-    type_text(&mut ctrlr, "shortpass");
-    ctrlr.handle_key(key(KeyCode::Tab));
-    type_text(&mut ctrlr, "shortpass");
-    ctrlr.handle_key(key(KeyCode::Enter));
-    assert!(ctrlr.state.unlock.error.is_some());
-    assert!(!vault_path.exists());
+    // Try short and trivial weak passwords on setup
+    for weak in ["shortpass", "aaaaaaaaaaaa", "123456789012"] {
+        ctrlr.state.unlock.secret_input.clear();
+        ctrlr.state.unlock.confirm_input.clear();
+        ctrlr.state.unlock.focus = vault_tui::state::UnlockField::PasswordOrCode;
+        type_text(&mut ctrlr, weak);
+        ctrlr.handle_key(key(KeyCode::Tab));
+        type_text(&mut ctrlr, weak);
+        ctrlr.handle_key(key(KeyCode::Enter));
+        assert!(ctrlr.state.unlock.error.is_some());
+        assert!(!vault_path.exists());
+    }
 
     // Enter valid matching passwords
     ctrlr.state.unlock.secret_input.clear();
@@ -211,6 +216,7 @@ fn stale_background_worker_response_does_not_unlock_after_cancel_or_lock() {
         header,
         envelope: env,
         recovery_code: None,
+        security_warning: None,
     };
     ctrlr.handle_worker_done(req_id + 99, gen, WorkerPayload::AuthResult(Ok(bogus_late)));
     assert!(!ctrlr.state.overview.unlocked);
@@ -221,7 +227,7 @@ fn projects_secrets_reveal_mask_timeout_and_metadata_search() {
     let tmp = tempdir().unwrap();
     let (vault_path, _) = create_test_vault(&tmp, "StrongVaultPass!2026");
 
-    let service = LocalVaultService::new(vault_path.clone(), None, Duration::from_millis(80));
+    let service = LocalVaultService::new(vault_path.clone(), None, Duration::from_millis(400));
     let mut ctrlr = AppController::new(service, None, None);
 
     type_text(&mut ctrlr, "StrongVaultPass!2026");
@@ -275,7 +281,7 @@ fn projects_secrets_reveal_mask_timeout_and_metadata_search() {
     let revealed_frame = render_to_string(&ctrlr, 110, 32);
     assert!(revealed_frame.contains("supersecretpassword"));
 
-    std::thread::sleep(Duration::from_millis(120));
+    std::thread::sleep(Duration::from_millis(450));
     ctrlr.on_tick();
     assert!(!ctrlr.state.overview.unlocked);
     assert_eq!(ctrlr.state.screen, ScreenId::Unlock);

@@ -285,7 +285,14 @@ fn prompt_unlock_gate(
         }
     }
 
+    let mut backoff = vault_session::UnlockBackoff::new();
     loop {
+        if let Err(err) = backoff.check() {
+            style::print_warn(&err.to_string());
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        }
+
         eprintln!(
             "  {}Vault locked.{} Enter Master Password or:  {}:r{} recovery key   {}:k <path>{} key-file   {}:q{} quit",
             style::YELLOW,
@@ -316,6 +323,9 @@ fn prompt_unlock_gate(
                 if !path.exists() {
                     style::print_err(&format!("Key file not found: {:?}", path));
                 } else {
+                    if let Ok(Some(warn)) = vault_platform::audit_private_file_acl(&path) {
+                        style::print_warn(&warn);
+                    }
                     state.key_file = Some(path.clone());
                     style::print_ok(&format!("Key file set: {:?}", path));
                 }
@@ -329,6 +339,7 @@ fn prompt_unlock_gate(
             }
             match ops::unlock_vault_recovery(&state.engine, &rec) {
                 Ok((env, header, dek, vault)) => {
+                    backoff.record_success();
                     let mut guard = state.session.lock().unwrap_or_else(|e| e.into_inner());
                     guard.unlock(env.vault_id, dek, vault)?;
                     state.last_payload_nonce = Some(header.payload_nonce);
@@ -336,6 +347,12 @@ fn prompt_unlock_gate(
                 }
                 Err(e) => {
                     style::print_err(&e.to_string());
+                    if let Some(wait) = backoff.record_failure() {
+                        style::print_warn(&format!(
+                            "Cooldown active: wait {}s before retrying.",
+                            wait.as_secs()
+                        ));
+                    }
                     continue;
                 }
             }
@@ -347,12 +364,21 @@ fn prompt_unlock_gate(
             state.key_file.as_deref(),
         ) {
             Ok((env, header, dek, vault)) => {
+                backoff.record_success();
                 let mut guard = state.session.lock().unwrap_or_else(|e| e.into_inner());
                 guard.unlock(env.vault_id, dek, vault)?;
                 state.last_payload_nonce = Some(header.payload_nonce);
                 return Ok(true);
             }
-            Err(e) => style::print_err(&e.to_string()),
+            Err(e) => {
+                style::print_err(&e.to_string());
+                if let Some(wait) = backoff.record_failure() {
+                    style::print_warn(&format!(
+                        "Cooldown active: wait {}s before retrying.",
+                        wait.as_secs()
+                    ));
+                }
+            }
         }
     }
 }
@@ -917,13 +943,7 @@ fn handle_export(state: &mut InteractiveState, args: &[String]) -> VaultResult<F
     };
 
     match out_file {
-        Some(path) => {
-            ops::write_private_export_file(&path, &exported)?;
-            style::print_ok(&format!(
-                "Exported [{} / {}] to {:?} with owner-only permissions",
-                project, env_name, path
-            ));
-        }
+        Some(path) => ops::export_env_to_private_file(&path, &project, &env_name, &exported)?,
         None => print!("{}", *exported),
     }
     Ok(Flow::Continue)

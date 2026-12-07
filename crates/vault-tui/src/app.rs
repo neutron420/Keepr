@@ -23,7 +23,7 @@ use crate::render::render_app;
 use crate::router::{ScreenId, NAV_SCREENS};
 use crate::security::parse_command_line;
 use crate::services::vault_client::execute_injected_command;
-use crate::services::{ConflictStrategy, LocalVaultService, RunOutcome, MIN_PASSWORD_LEN};
+use crate::services::{ConflictStrategy, LocalVaultService, RunOutcome};
 use crate::state::{
     AppState, AuthMode, BackupFocus, CommandPaletteState, ConfirmModalState, ConfirmPurpose,
     ExportFocus, ImportFocus, ModalState, PasswordModalFocus, PasswordModalState,
@@ -50,6 +50,7 @@ pub struct AppController {
     worker_tx: Option<mpsc::Sender<AppEvent>>,
     pending_child: Option<PendingChildCommand>,
     prefs_path: Option<PathBuf>,
+    unlock_backoff: vault_session::UnlockBackoff,
 }
 
 impl AppController {
@@ -67,6 +68,7 @@ impl AppController {
             worker_tx,
             pending_child: None,
             prefs_path: None,
+            unlock_backoff: vault_session::UnlockBackoff::new(),
         }
     }
 
@@ -90,6 +92,7 @@ impl AppController {
             worker_tx,
             pending_child: None,
             prefs_path: Some(prefs_path),
+            unlock_backoff: vault_session::UnlockBackoff::new(),
         }
     }
 
@@ -153,10 +156,12 @@ impl AppController {
         match payload {
             WorkerPayload::AuthResult(Ok(mut unlocked)) => {
                 let rec = unlocked.recovery_code.take();
+                let sec_warn = unlocked.security_warning.take();
                 if let Err(e) = self.service.apply_unlock_success(unlocked) {
                     self.state.unlock.error = Some(sanitize_vault_error(&e));
                     return;
                 }
+                self.unlock_backoff.record_success();
                 self.state.unlock.secret_input.clear();
                 self.state.unlock.confirm_input.clear();
                 self.state.unlock.error = None;
@@ -166,12 +171,22 @@ impl AppController {
                     self.state.unlock.recovery_code_banner = Some(code);
                 } else {
                     self.state.navigate(ScreenId::Overview);
-                    self.state
-                        .notify(NotificationLevel::Success, "Vault unlocked cleanly");
+                    if let Some(warn) = sec_warn {
+                        self.state.notify(NotificationLevel::Warning, warn);
+                    } else {
+                        self.state
+                            .notify(NotificationLevel::Success, "Vault unlocked cleanly");
+                    }
                 }
             }
             WorkerPayload::AuthResult(Err(err)) => {
-                self.state.unlock.error = Some(sanitize_vault_error(&err));
+                let mut msg = sanitize_vault_error(&err);
+                if self.state.unlock.mode != AuthMode::SetupNewVault {
+                    if let Some(wait) = self.unlock_backoff.record_failure() {
+                        msg = format!("{msg} (cooldown {}s)", wait.as_secs());
+                    }
+                }
+                self.state.unlock.error = Some(msg);
             }
         }
     }
@@ -728,13 +743,13 @@ impl AppController {
                 self.state.unlock.error = Some("Passwords do not match.".into());
                 return;
             }
-            if secret.chars().count() < MIN_PASSWORD_LEN {
-                self.state.unlock.error = Some(format!(
-                    "Master password must be at least {} characters.",
-                    MIN_PASSWORD_LEN
-                ));
+            if let Err(e) = vault_core::validate_master_password_strength(&secret) {
+                self.state.unlock.error = Some(sanitize_vault_error(&e));
                 return;
             }
+        } else if let Err(err) = self.unlock_backoff.check() {
+            self.state.unlock.error = Some(sanitize_vault_error(&err));
+            return;
         }
 
         let vault_path = self.service.vault_path().to_path_buf();

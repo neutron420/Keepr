@@ -17,7 +17,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::error::sanitize_vault_error;
 use crate::security::{sanitize_terminal_text, RevealedSecret};
 
-pub const MIN_PASSWORD_LEN: usize = 12;
+pub const MIN_PASSWORD_LEN: usize = vault_core::MIN_MASTER_PASSWORD_LEN;
 const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +122,7 @@ pub struct UnlockSuccess {
     pub header: VaultHeader,
     pub envelope: EnvelopeHeader,
     pub recovery_code: Option<Zeroizing<String>>,
+    pub security_warning: Option<String>,
 }
 
 impl std::fmt::Debug for UnlockSuccess {
@@ -227,14 +228,14 @@ impl LocalVaultService {
         password: Zeroizing<String>,
     ) -> VaultResult<UnlockSuccess> {
         let engine = StorageEngine::new(vault_path);
-        let kf_bytes = read_optional_key_file(key_file)?;
+        let kf = read_optional_key_file(key_file)?;
         let (envelope, header, payload) = engine.load()?;
         let (dek, vault) = Lifecycle::unlock_with_password(
             &header,
             &envelope.vault_id,
             envelope.format_version,
             &password,
-            kf_bytes.as_deref().map(|v| v.as_slice()),
+            kf.bytes.as_deref().map(|v| v.as_slice()),
             &payload,
         )?;
         Ok(UnlockSuccess {
@@ -244,6 +245,7 @@ impl LocalVaultService {
             header,
             envelope,
             recovery_code: None,
+            security_warning: kf.security_warning,
         })
     }
 
@@ -267,6 +269,7 @@ impl LocalVaultService {
             header,
             envelope,
             recovery_code: None,
+            security_warning: None,
         })
     }
 
@@ -275,12 +278,7 @@ impl LocalVaultService {
         key_file: Option<&Path>,
         password: Zeroizing<String>,
     ) -> VaultResult<UnlockSuccess> {
-        if password.chars().count() < MIN_PASSWORD_LEN {
-            return Err(VaultError::Storage(format!(
-                "Master password must be at least {} characters",
-                MIN_PASSWORD_LEN
-            )));
-        }
+        vault_core::validate_master_password_strength(&password)?;
         let engine = StorageEngine::new(vault_path);
         let _writer = engine.lock_writer()?;
         if engine.exists() {
@@ -290,10 +288,10 @@ impl LocalVaultService {
             )));
         }
 
-        let kf_bytes = read_optional_key_file(key_file)?;
+        let kf = read_optional_key_file(key_file)?;
         let now = now_epoch_secs();
         let (vid, header, dek, recovery_secret, ciphertext) =
-            Lifecycle::initialize_vault(&password, kf_bytes.as_deref().map(|v| v.as_slice()), now)?;
+            Lifecycle::initialize_vault(&password, kf.bytes.as_deref().map(|v| v.as_slice()), now)?;
 
         engine.commit_atomic(&vid, &header, &ciphertext)?;
         let (envelope, loaded_header, _) = engine.load()?;
@@ -306,6 +304,7 @@ impl LocalVaultService {
             header: loaded_header,
             envelope,
             recovery_code: Some(code),
+            security_warning: kf.security_warning,
         })
     }
 
@@ -613,6 +612,9 @@ impl LocalVaultService {
 
         let content = Zeroizing::new(fs::read_to_string(file_path)?);
         let parsed = EnvParser::parse(&content)?;
+        for (key, _) in &parsed {
+            vault_core::validate_env_key(key)?;
+        }
 
         let existing_keys: HashSet<String> = {
             let vault = self.session.vault()?;
@@ -778,15 +780,10 @@ impl LocalVaultService {
     }
 
     pub fn change_master_password(&mut self, new_password: Zeroizing<String>) -> VaultResult<()> {
-        if new_password.chars().count() < MIN_PASSWORD_LEN {
-            return Err(VaultError::Storage(format!(
-                "Master password must be at least {} characters",
-                MIN_PASSWORD_LEN
-            )));
-        }
+        vault_core::validate_master_password_strength(&new_password)?;
         let _writer = self.engine.lock_writer()?;
         self.sync_from_disk()?;
-        let kf_bytes = read_optional_key_file(self.key_file.as_deref())?;
+        let kf = read_optional_key_file(self.key_file.as_deref())?;
         let (env, mut header, _) = self.engine.load()?;
         let now = now_epoch_secs();
         let dek = self.session.dek()?.clone();
@@ -797,7 +794,7 @@ impl LocalVaultService {
             &dek,
             &vault_snapshot,
             &new_password,
-            kf_bytes.as_deref().map(|v| v.as_slice()),
+            kf.bytes.as_deref().map(|v| v.as_slice()),
             now,
         )?;
         self.engine
@@ -853,25 +850,24 @@ pub fn execute_injected_command(
         return Err(VaultError::Storage("No command specified".into()));
     }
 
-    let injected_count = vars.len();
     let resolved = vault_platform::resolve_windows_executable(&argv[0]);
     let mut cmd = Command::new(&resolved);
     if argv.len() > 1 {
         cmd.args(&argv[1..]);
     }
 
-    cmd.env_remove("KEEPR_PASSWORD");
-    cmd.env_remove("DEVVAULT_PASSWORD");
-    cmd.env_remove("KEEPR_KEY_FILE");
-
-    let mut env_map: HashMap<String, SecretString> = HashMap::with_capacity(vars.len());
+    let mut deduped: HashMap<String, SecretString> = HashMap::with_capacity(vars.len());
     for (k, v) in vars.drain(..) {
-        env_map.insert(k, v);
+        deduped.insert(k, v);
     }
-    for (k, v) in &env_map {
-        cmd.env(k, v.expose_secret());
-    }
+    let filtered_vars: Vec<(String, SecretString)> = deduped.into_iter().collect();
+    let injected_count = vault_core::apply_injected_process_env(&mut cmd, &filtered_vars);
 
+    if vault_core::is_interactive_shell_invocation(&resolved, &argv[1..]) {
+        eprintln!(
+            "\nKeepr security notice: launching a persistent shell with decrypted secrets in RAM; avoid echoing env values and type `exit` when finished."
+        );
+    }
     eprintln!(
         "\nKeepr: running `{}` for {} [{}] ({} variables injected)\n",
         sanitize_terminal_text(&argv.join(" ")),
@@ -886,7 +882,7 @@ pub fn execute_injected_command(
 
     let started = Instant::now();
     let spawn_res = cmd.spawn();
-    for (_, mut val) in env_map {
+    for (_, mut val) in filtered_vars {
         val.zeroize();
     }
 
@@ -907,9 +903,15 @@ pub fn execute_injected_command(
     })
 }
 
-fn read_optional_key_file(path: Option<&Path>) -> VaultResult<Option<Zeroizing<Vec<u8>>>> {
+struct KeyFileLoad {
+    bytes: Option<Zeroizing<Vec<u8>>>,
+    security_warning: Option<String>,
+}
+
+fn read_optional_key_file(path: Option<&Path>) -> VaultResult<KeyFileLoad> {
     match path {
         Some(p) => {
+            let security_warning = vault_platform::audit_private_file_acl(p).ok().flatten();
             let bytes = fs::read(p).map_err(|e| {
                 VaultError::Storage(format!(
                     "Failed to read key file '{}': {}",
@@ -917,9 +919,15 @@ fn read_optional_key_file(path: Option<&Path>) -> VaultResult<Option<Zeroizing<V
                     e
                 ))
             })?;
-            Ok(Some(Zeroizing::new(bytes)))
+            Ok(KeyFileLoad {
+                bytes: Some(Zeroizing::new(bytes)),
+                security_warning,
+            })
         }
-        None => Ok(None),
+        None => Ok(KeyFileLoad {
+            bytes: None,
+            security_warning: None,
+        }),
     }
 }
 

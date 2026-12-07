@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use vault_platform::hello::{PlatformHelloProvider, WindowsHelloProvider};
-use vault_session::SessionManager;
+use vault_session::{SessionManager, UnlockBackoff};
 use vault_storage::StorageEngine;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -36,6 +36,7 @@ pub struct AppState {
     pub latency_samples: Arc<Mutex<Vec<u64>>>,
     pub latency_history: Arc<Mutex<Vec<LatencySnapshot>>>,
     pub last_payload_nonce: Mutex<Option<[u8; 24]>>,
+    pub unlock_backoff: Mutex<UnlockBackoff>,
 }
 
 impl AppState {
@@ -52,6 +53,7 @@ impl AppState {
             latency_samples: Arc::new(Mutex::new(Vec::new())),
             latency_history: Arc::new(Mutex::new(Vec::new())),
             last_payload_nonce: Mutex::new(None),
+            unlock_backoff: Mutex::new(UnlockBackoff::new()),
         }
     }
 

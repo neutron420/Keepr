@@ -114,6 +114,125 @@ fn protect_file(file: &std::fs::File) -> VaultResult<()> {
     }
 }
 
+/// Checks whether an existing sensitive file (such as an external key-file) has restrictive permissions.
+/// Returns `Ok(Some(warning))` when access is granted beyond owner/SYSTEM/Administrators.
+pub fn audit_private_file_acl(path: &Path) -> VaultResult<Option<String>> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::mem::size_of;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::null_mut;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+        use windows_sys::Win32::Security::{
+            AclSizeInformation, EqualSid, GetAce, GetAclInformation, IsWellKnownSid,
+            WinBuiltinAdministratorsSid, WinCreatorOwnerRightsSid, WinCreatorOwnerSid,
+            WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION,
+            DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+        };
+
+        struct LocalSdGuard(*mut c_void);
+        impl Drop for LocalSdGuard {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    unsafe {
+                        LocalFree(self.0);
+                    }
+                }
+            }
+        }
+
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut owner_sid: *mut c_void = null_mut();
+        let mut dacl: *mut ACL = null_mut();
+        let mut sd: *mut c_void = null_mut();
+
+        let code = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                &mut owner_sid,
+                null_mut(),
+                &mut dacl,
+                null_mut(),
+                &mut sd,
+            )
+        };
+        let _guard = LocalSdGuard(sd);
+        if code != 0 {
+            return Err(std::io::Error::from_raw_os_error(code as i32).into());
+        }
+        if dacl.is_null() {
+            return Ok(Some(
+                "Key-file has no Windows DACL (unrestricted access); recreate it with `vault keygen`."
+                    .into(),
+            ));
+        }
+
+        let mut size_info = ACL_SIZE_INFORMATION {
+            AceCount: 0,
+            AclBytesInUse: 0,
+            AclBytesFree: 0,
+        };
+        if unsafe {
+            GetAclInformation(
+                dacl,
+                (&mut size_info as *mut ACL_SIZE_INFORMATION).cast(),
+                size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+
+        for idx in 0..size_info.AceCount {
+            let mut ace_ptr: *mut c_void = null_mut();
+            if unsafe { GetAce(dacl, idx, &mut ace_ptr) } == 0 || ace_ptr.is_null() {
+                continue;
+            }
+            let header = unsafe { &*(ace_ptr as *const ACE_HEADER) };
+            // ACCESS_ALLOWED_ACE_TYPE == 0
+            if header.AceType != 0 {
+                continue;
+            }
+            let allow_ace = unsafe { &*(ace_ptr as *const ACCESS_ALLOWED_ACE) };
+            let ace_sid = (&allow_ace.SidStart as *const u32 as *mut c_void).cast_const();
+            let sid_mut = ace_sid as *mut c_void;
+
+            let is_owner = !owner_sid.is_null() && unsafe { EqualSid(sid_mut, owner_sid) } != 0;
+            let is_owner_rights = unsafe { IsWellKnownSid(sid_mut, WinCreatorOwnerRightsSid) } != 0;
+            let is_system = unsafe { IsWellKnownSid(sid_mut, WinLocalSystemSid) } != 0;
+            let is_admin = unsafe { IsWellKnownSid(sid_mut, WinBuiltinAdministratorsSid) } != 0;
+            let is_creator = unsafe { IsWellKnownSid(sid_mut, WinCreatorOwnerSid) } != 0;
+
+            if !(is_owner || is_owner_rights || is_system || is_admin || is_creator) {
+                return Ok(Some(
+                    "Key-file ACL grants access to accounts beyond the owner/SYSTEM (for example Users or Everyone); restrict NTFS permissions or regenerate with `vault keygen`."
+                        .into(),
+                ));
+            }
+        }
+
+        Ok(None)
+    }
+
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            return Ok(Some(format!(
+                "Key-file mode {:o} allows group/world access; run `chmod 600` or recreate with `vault keygen`.",
+                mode & 0o777
+            )));
+        }
+        Ok(None)
+    }
+}
+
 pub fn exclude_window_from_capture(hwnd_raw: isize) -> VaultResult<()> {
     #[cfg(windows)]
     {
@@ -514,8 +633,66 @@ mod tests {
         let priv_file = dir.path().join("nested").join("private.key");
         write_private_file_atomic(&priv_file, b"first", false).unwrap();
         assert_eq!(std::fs::read(&priv_file).unwrap(), b"first");
+        assert_eq!(audit_private_file_acl(&priv_file).unwrap(), None);
         assert!(write_private_file_atomic(&priv_file, b"second", false).is_err());
         write_private_file_atomic(&priv_file, b"second", true).unwrap();
         assert_eq!(std::fs::read(&priv_file).unwrap(), b"second");
+        assert_eq!(audit_private_file_acl(&priv_file).unwrap(), None);
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            use std::ptr::null_mut;
+            use windows_sys::Win32::Foundation::LocalFree;
+            use windows_sys::Win32::Security::Authorization::{
+                ConvertStringSecurityDescriptorToSecurityDescriptorA, SetNamedSecurityInfoW,
+                SDDL_REVISION_1, SE_FILE_OBJECT,
+            };
+            use windows_sys::Win32::Security::{
+                GetSecurityDescriptorDacl, DACL_SECURITY_INFORMATION,
+                PROTECTED_DACL_SECURITY_INFORMATION,
+            };
+
+            let shared_file = dir.path().join("world_readable.key");
+            std::fs::write(&shared_file, b"shared").unwrap();
+            let mut sd = null_mut();
+            assert_ne!(
+                unsafe {
+                    ConvertStringSecurityDescriptorToSecurityDescriptorA(
+                        c"D:P(A;;FA;;;OW)(A;;FR;;;WD)".as_ptr().cast(),
+                        SDDL_REVISION_1,
+                        &mut sd,
+                        null_mut(),
+                    )
+                },
+                0
+            );
+            let mut acl = null_mut();
+            let mut present = 0;
+            let mut defaulted = 0;
+            assert_ne!(
+                unsafe { GetSecurityDescriptorDacl(sd, &mut present, &mut acl, &mut defaulted) },
+                0
+            );
+            let wide: Vec<u16> = shared_file
+                .as_os_str()
+                .encode_wide()
+                .chain(Some(0))
+                .collect();
+            let set_rc = unsafe {
+                SetNamedSecurityInfoW(
+                    wide.as_ptr() as *mut u16,
+                    SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    null_mut(),
+                    null_mut(),
+                    acl,
+                    null_mut(),
+                )
+            };
+            unsafe { LocalFree(sd) };
+            assert_eq!(set_rc, 0);
+            assert!(audit_private_file_acl(&shared_file).unwrap().is_some());
+        }
     }
 }

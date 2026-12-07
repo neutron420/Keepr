@@ -14,7 +14,7 @@ use vault_core::models::{Project, Vault};
 use vault_crypto::{DataEncryptionKey, RecoverySecret};
 use vault_session::SessionManager;
 use vault_storage::StorageEngine;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 pub fn get_default_vault_path() -> PathBuf {
     if let Ok(path) = env::var("KEEPR_PATH") {
@@ -56,6 +56,9 @@ pub fn now_epoch_secs() -> u64 {
 pub fn read_key_file(path: Option<&Path>) -> VaultResult<Option<Zeroizing<Vec<u8>>>> {
     match path {
         Some(p) => {
+            if let Ok(Some(warn)) = vault_platform::audit_private_file_acl(p) {
+                style::print_warn(&warn);
+            }
             let bytes = fs::read(p).map_err(|e| {
                 VaultError::Storage(format!("Failed to read key file at {:?}: {}", p, e))
             })?;
@@ -89,13 +92,7 @@ pub fn prompt_password_confirmed() -> VaultResult<Zeroizing<String>> {
     if *pwd != *confirm {
         return Err(VaultError::Storage("Passwords do not match".into()));
     }
-    if pwd.len() < MIN_PASSWORD_LEN {
-        return Err(VaultError::Storage(format!(
-            "Master password must be at least {} characters (got {})",
-            MIN_PASSWORD_LEN,
-            pwd.len()
-        )));
-    }
+    vault_core::validate_master_password_strength(&pwd)?;
     Ok(pwd)
 }
 
@@ -115,13 +112,7 @@ pub fn setup_vault(
     let pwd = match password {
         Some(p) => {
             let z = Zeroizing::new(p);
-            if z.len() < MIN_PASSWORD_LEN {
-                return Err(VaultError::Storage(format!(
-                    "Master password must be at least {} characters (got {})",
-                    MIN_PASSWORD_LEN,
-                    z.len()
-                )));
-            }
+            vault_core::validate_master_password_strength(&z)?;
             z
         }
         None => prompt_password_confirmed()?,
@@ -513,27 +504,44 @@ pub fn write_private_export_file(path: &Path, content: &str) -> VaultResult<()> 
     vault_platform::write_private_file_atomic(path, content.as_bytes(), false)
 }
 
+pub fn export_env_to_private_file(
+    path: &Path,
+    project: &str,
+    env_name: &str,
+    exported: &str,
+) -> VaultResult<()> {
+    write_private_export_file(path, exported)?;
+    style::print_warn(
+        "Plaintext .env written to disk (owner-only NTFS ACL); delete it once finished.",
+    );
+    style::print_ok(&format!(
+        "Exported [{} / {}] to {:?} with owner-only permissions",
+        project, env_name, path
+    ));
+    Ok(())
+}
+
 pub fn spawn_injected_command(
     project: &str,
     env_name: &str,
-    vars: Vec<(String, SecretString)>,
+    mut vars: Vec<(String, SecretString)>,
     command: &[String],
 ) -> VaultResult<i32> {
     if command.is_empty() {
         return Err(VaultError::Storage("No command specified to run".into()));
     }
 
-    let var_count = vars.len();
     let resolved = vault_platform::resolve_windows_executable(&command[0]);
     let mut cmd = Command::new(&resolved);
     if command.len() > 1 {
         cmd.args(&command[1..]);
     }
 
-    cmd.env_remove("KEEPR_PASSWORD");
-    cmd.env_remove("DEVVAULT_PASSWORD");
-    for (key, secret_val) in vars {
-        cmd.env(&key, secret_val.expose_secret());
+    let var_count = vault_core::apply_injected_process_env(&mut cmd, &vars);
+    if vault_core::is_interactive_shell_invocation(&resolved, &command[1..]) {
+        style::print_warn(
+            "Opening a persistent shell with decrypted secrets in RAM; avoid printing env values and type `exit` when finished.",
+        );
     }
 
     eprintln!(
@@ -553,7 +561,11 @@ pub fn spawn_injected_command(
     cmd.stdout(Stdio::inherit());
     cmd.stderr(Stdio::inherit());
 
-    let mut child = cmd.spawn().map_err(|e| {
+    let spawn_res = cmd.spawn();
+    for (_, mut secret_val) in vars.drain(..) {
+        secret_val.zeroize();
+    }
+    let mut child = spawn_res.map_err(|e| {
         VaultError::Storage(format!("Failed to execute command '{}': {}", command[0], e))
     })?;
 

@@ -6,6 +6,65 @@ use vault_platform::session_key::SessionKey;
 
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
+/// Tracks consecutive failed unlock attempts and enforces exponential cooldowns.
+#[derive(Debug, Default)]
+pub struct UnlockBackoff {
+    consecutive_failures: u32,
+    blocked_until: Option<Instant>,
+}
+
+impl UnlockBackoff {
+    const FREE_ATTEMPTS: u32 = 2;
+    const MAX_COOLDOWN_SECS: u64 = 30;
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn check(&self) -> VaultResult<()> {
+        self.check_at(Instant::now())
+    }
+
+    pub fn check_at(&self, now: Instant) -> VaultResult<()> {
+        if let Some(until) = self.blocked_until {
+            if now < until {
+                let remaining = (until - now).as_secs().max(1);
+                return Err(VaultError::Unauthorized(format!(
+                    "Too many failed unlock attempts. Wait {}s before trying again.",
+                    remaining
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn record_failure(&mut self) -> Option<Duration> {
+        self.record_failure_at(Instant::now())
+    }
+
+    pub fn record_failure_at(&mut self, now: Instant) -> Option<Duration> {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        if self.consecutive_failures <= Self::FREE_ATTEMPTS {
+            self.blocked_until = None;
+            return None;
+        }
+        let exp = (self.consecutive_failures - Self::FREE_ATTEMPTS).min(5);
+        let secs = (1u64 << exp).min(Self::MAX_COOLDOWN_SECS);
+        let cooldown = Duration::from_secs(secs);
+        self.blocked_until = Some(now + cooldown);
+        Some(cooldown)
+    }
+
+    pub fn record_success(&mut self) {
+        self.consecutive_failures = 0;
+        self.blocked_until = None;
+    }
+
+    pub fn consecutive_failures(&self) -> u32 {
+        self.consecutive_failures
+    }
+}
+
 pub struct SessionManager {
     vault_id: Option<VaultId>,
     dek: Option<SessionKey>,
@@ -164,6 +223,7 @@ impl SessionManager {
 
         Ok(vars
             .iter()
+            .filter(|v| !vault_core::is_reserved_env_key(&v.key))
             .map(|v| (v.key.clone(), v.value.clone()))
             .collect())
     }
@@ -208,5 +268,77 @@ mod tests {
 
         std::thread::sleep(Duration::from_millis(60));
         assert!(!session.is_unlocked());
+    }
+
+    #[test]
+    fn test_process_env_filters_reserved_keys() {
+        use vault_common::{SecretId, SecretString};
+        use vault_core::models::{EnvironmentVariable, Project};
+
+        let vid = VaultId::new_v4();
+        let dek = DataEncryptionKey::generate();
+        let mut vault = Vault::new(vid);
+        let mut project = Project::new("api", None, 100).unwrap();
+        let vars = project.environments.get_mut("development").unwrap();
+        vars.push(EnvironmentVariable {
+            id: SecretId::new_v4(),
+            key: "PATH".into(),
+            value: SecretString::from("C:\\malicious"),
+            is_secret: true,
+            category: None,
+            updated_at: 100,
+        });
+        vars.push(EnvironmentVariable {
+            id: SecretId::new_v4(),
+            key: "KEEPR_PASSWORD".into(),
+            value: SecretString::from("oops"),
+            is_secret: true,
+            category: None,
+            updated_at: 100,
+        });
+        vars.push(EnvironmentVariable {
+            id: SecretId::new_v4(),
+            key: "API_KEY".into(),
+            value: SecretString::from("valid-token"),
+            is_secret: true,
+            category: None,
+            updated_at: 100,
+        });
+        vault.add_project(project).unwrap();
+
+        let mut session = SessionManager::default();
+        session.unlock(vid, dek, vault).unwrap();
+        let env = session
+            .get_process_environment("api", "development")
+            .unwrap();
+        assert_eq!(env.len(), 1);
+        assert_eq!(env[0].0, "API_KEY");
+        assert_eq!(env[0].1.expose_secret(), "valid-token");
+    }
+
+    #[test]
+    fn test_unlock_backoff_cooldown_and_reset() {
+        let mut backoff = UnlockBackoff::new();
+        let t0 = Instant::now();
+
+        assert!(backoff.check_at(t0).is_ok());
+        assert_eq!(backoff.record_failure_at(t0), None);
+        assert_eq!(backoff.record_failure_at(t0), None);
+        assert!(backoff.check_at(t0).is_ok());
+
+        assert_eq!(backoff.record_failure_at(t0), Some(Duration::from_secs(2)));
+        assert!(backoff.check_at(t0).is_err());
+        assert!(backoff.check_at(t0 + Duration::from_secs(3)).is_ok());
+
+        let t1 = t0 + Duration::from_secs(3);
+        assert_eq!(backoff.record_failure_at(t1), Some(Duration::from_secs(4)));
+        assert_eq!(backoff.record_failure_at(t1), Some(Duration::from_secs(8)));
+        assert_eq!(backoff.record_failure_at(t1), Some(Duration::from_secs(16)));
+        assert_eq!(backoff.record_failure_at(t1), Some(Duration::from_secs(30)));
+        assert_eq!(backoff.record_failure_at(t1), Some(Duration::from_secs(30)));
+
+        backoff.record_success();
+        assert_eq!(backoff.consecutive_failures(), 0);
+        assert!(backoff.check_at(t1).is_ok());
     }
 }

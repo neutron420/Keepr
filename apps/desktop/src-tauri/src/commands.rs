@@ -356,12 +356,7 @@ pub fn setup_vault(
 ) -> Result<SetupResultDto, String> {
     timed(&state, || {
         let res = (|| {
-            if password.len() < 12 {
-                return Err(
-                    "Master password must be at least 12 characters long for cryptographic security"
-                        .into(),
-                );
-            }
+            vault_core::validate_master_password_strength(&password).map_err(|e| e.to_string())?;
 
             let storage = state.storage.lock();
             let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
@@ -407,6 +402,10 @@ pub fn unlock_vault(
     mut recovery_code: Option<String>,
 ) -> Result<(), String> {
     timed(&state, || {
+        if let Err(err) = state.unlock_backoff.lock().check() {
+            return Err(err.to_string());
+        }
+        let mut attempted_auth = false;
         let res = (|| {
             let storage = state.storage.lock();
             if !storage.exists() {
@@ -418,6 +417,7 @@ pub fn unlock_vault(
 
             if let Some(ref rec) = recovery_code {
                 if !rec.trim().is_empty() {
+                    attempted_auth = true;
                     let (dek, vault) = Lifecycle::unlock_with_recovery(
                         &header,
                         &env.vault_id,
@@ -440,6 +440,7 @@ pub fn unlock_vault(
                 .ok_or_else(|| "Master password is required".to_string())?;
             let kf_bytes = read_key_file(key_file_path.as_deref()).map_err(|e| e.to_string())?;
 
+            attempted_auth = true;
             let (dek, vault) = Lifecycle::unlock_with_password(
                 &header,
                 &env.vault_id,
@@ -463,7 +464,24 @@ pub fn unlock_vault(
         if let Some(ref mut r) = recovery_code {
             r.zeroize();
         }
-        res
+        match res {
+            Ok(()) => {
+                state.unlock_backoff.lock().record_success();
+                Ok(())
+            }
+            Err(err) => {
+                if attempted_auth {
+                    if let Some(wait) = state.unlock_backoff.lock().record_failure() {
+                        return Err(format!(
+                            "{} (Cooldown {}s before retry.)",
+                            err,
+                            wait.as_secs()
+                        ));
+                    }
+                }
+                Err(err)
+            }
+        }
     })
 }
 
@@ -473,6 +491,11 @@ pub async fn unlock_with_windows_hello(
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let started = Instant::now();
+    if let Err(err) = state.unlock_backoff.lock().check() {
+        state.record_latency(started);
+        return Err(err.to_string());
+    }
+    let mut attempted_auth = false;
     let res = (async {
         let (env, header, payload_ciphertext) = {
             let storage = state.storage.lock();
@@ -492,6 +515,7 @@ pub async fn unlock_with_windows_hello(
         let format_version = env.format_version;
         let loaded_nonce = header.payload_nonce;
 
+        attempted_auth = true;
         let (dek, vault) = tauri::async_runtime::spawn_blocking(move || {
             Lifecycle::unlock_with_windows_hello(
                 &header,
@@ -516,7 +540,24 @@ pub async fn unlock_with_windows_hello(
     .await;
 
     state.record_latency(started);
-    res
+    match res {
+        Ok(()) => {
+            state.unlock_backoff.lock().record_success();
+            Ok(())
+        }
+        Err(err) => {
+            if attempted_auth {
+                if let Some(wait) = state.unlock_backoff.lock().record_failure() {
+                    return Err(format!(
+                        "{} (Cooldown {}s before retry.)",
+                        err,
+                        wait.as_secs()
+                    ));
+                }
+            }
+            Err(err)
+        }
+    }
 }
 
 #[tauri::command]
@@ -1016,9 +1057,7 @@ pub fn change_master_password(
 ) -> Result<(), String> {
     let res = (|| {
         require_unlocked(&state)?;
-        if new_password.len() < 12 {
-            return Err("New master password must be at least 12 characters long".into());
-        }
+        vault_core::validate_master_password_strength(&new_password).map_err(|e| e.to_string())?;
 
         let storage = state.storage.lock();
         let _writer = storage.lock_writer().map_err(|e| e.to_string())?;

@@ -47,6 +47,22 @@ jobs:
         working-directory: apps/desktop
         run: npm run build
 
+      - name: Check repository secret & placeholder hygiene
+        shell: pwsh
+        run: |
+          $trackedSensitive = git ls-files | Where-Object {
+            $_ -match '(\.devvault(\.|$)|\.key$|\.keyfile$|\.secret$|(^|/)\.env($|\.))' -and $_ -notmatch '\.env\.example$'
+          }
+          if ($trackedSensitive) {
+            Write-Error ("Tracked sensitive files found:`n" + ($trackedSensitive -join "`n"))
+            exit 1
+          }
+          $placeholders = git grep -n -E 'devvault\.local|DEVV-0000' -- ':!.github/workflows/ci.yml'
+          if ($placeholders) {
+            Write-Error ("Leftover placeholder strings found:`n" + ($placeholders -join "`n"))
+            exit 1
+          }
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 

@@ -11,7 +11,7 @@ use vault_session::SessionManager;
 use vault_storage::StorageEngine;
 use zeroize::Zeroizing;
 
-pub const MIN_PASSWORD_LEN: usize = 12;
+pub const MIN_PASSWORD_LEN: usize = vault_core::MIN_MASTER_PASSWORD_LEN;
 pub const BRAND: &str = "Keepr";
 
 #[derive(Args, Debug, Clone)]
@@ -370,6 +370,44 @@ fn resolve_project_and_tail(
     }
 }
 
+fn password_flag_used(command: &Commands) -> bool {
+    match command {
+        Commands::Shell { password, .. }
+        | Commands::Setup { password, .. }
+        | Commands::List { password, .. }
+        | Commands::Get { password, .. }
+        | Commands::Set { password, .. }
+        | Commands::Delete { password, .. }
+        | Commands::Import { password, .. }
+        | Commands::Export { password, .. }
+        | Commands::Run { password, .. }
+        | Commands::Generate { password, .. } => password.is_some(),
+        Commands::Projects { password, action } => {
+            password.is_some()
+                || matches!(
+                    action,
+                    Some(
+                        ProjectSubcommand::List { password: Some(_) }
+                            | ProjectSubcommand::Create {
+                                password: Some(_),
+                                ..
+                            }
+                            | ProjectSubcommand::Delete {
+                                password: Some(_),
+                                ..
+                            }
+                    )
+                )
+        }
+        Commands::Lock
+        | Commands::Status
+        | Commands::Backup { .. }
+        | Commands::Verify { .. }
+        | Commands::Tui
+        | Commands::Keygen { .. } => false,
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     style::enable_ansi();
 
@@ -385,6 +423,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         return interactive::run_interactive(&vault_path, key_file, None);
     };
+
+    if password_flag_used(&command) {
+        style::print_warn(
+            "Passing --password on the command line can record it in shell history and process lists; omit --password to use the hidden prompt.",
+        );
+    }
 
     let engine = StorageEngine::new(&vault_path);
 
@@ -552,6 +596,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let prompt = format!("Value for {} (hidden): ", key);
                 SecretString::from(ops::prompt_hidden(&prompt).to_string())
             } else {
+                if !plain {
+                    style::print_warn(
+                        "Passing a secret value inline on the command line can record it in shell history; omit <VALUE> to use the hidden prompt or `vault import`.",
+                    );
+                }
                 SecretString::from(tail.remove(0))
             };
 
@@ -702,13 +751,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ops::unlock_vault(&engine, password, key_file.as_deref())?;
             let exported = ops::export_env_string(&vault, &project, &env)?;
             match out {
-                Some(path) => {
-                    ops::write_private_export_file(&path, &exported)?;
-                    style::print_ok(&format!(
-                        "Exported [{} / {}] to {:?} with owner-only permissions",
-                        project, env, path
-                    ));
-                }
+                Some(path) => ops::export_env_to_private_file(&path, &project, &env, &exported)?,
                 None => print!("{}", *exported),
             }
         }
@@ -1038,5 +1081,35 @@ mod tests {
         let out_file = dir.path().join(".env.out");
         ops::write_private_export_file(&out_file, &exported).unwrap();
         assert!(ops::write_private_export_file(&out_file, &exported).is_err());
+
+        assert!(ops::import_env_into_vault(
+            &mut vault,
+            "demo-app",
+            "development",
+            "PATH=C:\\evil\n",
+            103
+        )
+        .is_err());
+        assert!(ops::import_env_into_vault(
+            &mut vault,
+            "demo-app",
+            "development",
+            "KEEPR_KEY_FILE=stolen.key\n",
+            103
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn detects_cli_password_flag_usage() {
+        let with_pwd = Cli::try_parse_from(["vault", "list", "api", "--password", "pw"]).unwrap();
+        assert!(password_flag_used(with_pwd.command.as_ref().unwrap()));
+
+        let without_pwd = Cli::try_parse_from(["vault", "list", "api"]).unwrap();
+        assert!(!password_flag_used(without_pwd.command.as_ref().unwrap()));
+
+        let nested_pwd =
+            Cli::try_parse_from(["vault", "projects", "create", "api", "-p", "pw"]).unwrap();
+        assert!(password_flag_used(nested_pwd.command.as_ref().unwrap()));
     }
 }
