@@ -53,15 +53,23 @@ jobs:
           $trackedSensitive = git ls-files | Where-Object {
             $_ -match '(\.devvault(\.|$)|\.key$|\.keyfile$|\.secret$|(^|/)\.env($|\.))' -and $_ -notmatch '\.env\.example$'
           }
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
           if ($trackedSensitive) {
             Write-Error ("Tracked sensitive files found:`n" + ($trackedSensitive -join "`n"))
             exit 1
           }
           $placeholders = git grep -n -E 'devvault\.local|DEVV-0000' -- ':!.github/workflows/ci.yml'
+          $grepCode = $LASTEXITCODE
+          if ($grepCode -gt 1) {
+            exit $grepCode
+          }
           if ($placeholders) {
             Write-Error ("Leftover placeholder strings found:`n" + ($placeholders -join "`n"))
             exit 1
           }
+          exit 0
 
       - name: Check formatting
         run: cargo fmt --all -- --check
