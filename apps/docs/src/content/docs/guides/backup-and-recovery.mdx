@@ -1,0 +1,76 @@
+---
+title: Backups, Password Rotation & Recovery
+description: Create authenticated encrypted backups, run safe offline recovery drills without risking your live vault, and rotate credentials cleanly.
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Keepr is 100% offline with zero cloud servers - so creating regular backups and keeping your `DV1-...` recovery code safe are essential parts of operating your vault responsibly.
+
+---
+
+## Creating Verified Encrypted Backups
+
+A Keepr backup preserves the original encrypted `.devvault` container bytes, cryptographic header, active key wrapping slots, and owner-only Windows NTFS permissions (`create_private_file`).
+
+<Tabs>
+	<TabItem label="CLI">
+		```powershell
+		# Create a private encrypted backup
+		vault backup C:\Backups\keepr-vault.devvault
+
+		# Verify container structure & decrypt-authenticate payload
+		vault --vault-file C:\Backups\keepr-vault.devvault verify
+		```
+	</TabItem>
+	<TabItem label="Terminal UI (7)">
+		Press `7` in `vault tui` to open **Backup**, enter a destination path (or keep the timestamped suggestion), and press `Enter`. You can also inspect any existing backup's format version, Vault ID, generation, and byte size cleanly before restoring.
+	</TabItem>
+	<TabItem label="Desktop App">
+		Open **Settings / Vault Maintenance**, click **Create Backup**, and choose your destination path or default timestamped `.bak` file next to your vault.
+	</TabItem>
+</Tabs>
+
+---
+
+## Performing a Safe Recovery Drill
+
+Never overwrite your live vault when checking that a backup works. Test against a separate working copy first:
+
+<Steps>
+
+1. **Copy your backup to a fresh working path**
+
+   ```powershell
+   $sourceBackup = 'C:\Backups\keepr-vault.devvault'
+   $workingVault = 'C:\KeeprTest\recovery-check.devvault'
+   if (Test-Path -LiteralPath $workingVault) { throw 'Choose a new working file' }
+   vault --vault-file $sourceBackup backup $workingVault
+   ```
+
+2. **Test recovery-code login on the working copy**
+
+   ```powershell
+   vault --vault-file $workingVault shell
+   # At the lock prompt, enter `:r` and paste the DV1-... code saved when that backup was made
+   ```
+
+   *(Or temporarily set `$env:KEEPR_PATH = $workingVault` and start `keepr-desktop.exe`, then choose Recovery Code login.)*
+
+3. **Verify contents & clean up**
+
+   Confirm your projects and secrets match, then close Keepr and remove the temporary `C:\KeeprTest\recovery-check.devvault` file.
+
+</Steps>
+
+<Aside type="caution" title="Recovery Codes Match the Vault Generation at Backup Time">
+If you rotated your `DV1-...` recovery code **after** creating an older backup, unlocking that older backup requires the recovery code that was active **when that backup was created**. Always update backups after rotating passwords, key-files, or recovery codes.
+</Aside>
+
+---
+
+## Credential Rotation (Without Re-Encrypting History)
+
+- **Master Password Rotation**: Available in **Desktop Settings** and **TUI Settings (`8`)**. Keepr authenticates your current vault state, generates a fresh 32-byte Argon2id salt and 24-byte nonce, re-wraps the existing Data Encryption Key (`DEK`), updates Format v2 header-hash AAD binding, and commits atomically (`vault-core` `Lifecycle::change_master_password`).
+- **Recovery Code Rotation**: Available in **Desktop Maintenance** and **TUI Backup (`7`)** - generates a fresh 256-bit OS CSPRNG recovery secret, encodes it in Crockford Base32 + CRC-16 (`DV1-...`), re-wraps the DEK, and invalidates the previous recovery code atomically.
+- **Checking Integrity Without Unlocking**: Run `vault verify --structure-only` to validate the `DEVV` envelope magic, CBOR header bounds (`32 B..=64 KiB`), KDF parameter limits, and payload length alignment without prompting for a password.

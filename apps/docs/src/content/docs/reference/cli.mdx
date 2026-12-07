@@ -1,0 +1,252 @@
+---
+title: vault CLI Command Reference
+description: Complete command taxonomy, flags, aliases, and PowerShell examples for every Keepr CLI and TUI subcommand.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Run `vault --help` or `vault <subcommand> --help` anytime for inline usage hints. Running `vault` with **no subcommand** opens the interactive Keepr CLI workspace cleanly.
+
+---
+
+## Global Options
+
+These flags can precede any subcommand:
+
+| Option | Env Fallback | Description |
+| :--- | :--- | :--- |
+| `-v`, `--vault-file <PATH>` | `KEEPR_PATH` | Override default vault file (`%APPDATA%\Keepr\vault.devvault`) |
+| `-k`, `--key-file <PATH>` | *(none)* | Optional 32-byte key-file for dual-factor encryption/unlock |
+| `-h`, `--help` | | Print help summary |
+| `-V`, `--version` | | Print `vault` binary version (`0.1.0`) |
+
+```powershell
+# Example: launch TUI against a custom work vault + hardware/disk key-file
+vault --vault-file C:\secrets\work.devvault --key-file C:\secrets\work.key tui
+```
+
+<Aside type="caution" title="CLI Password & Secret Warnings">
+All commands accepting `-p` / `--password` prompt silently without terminal echo if omitted. Passing `--password` or inline `<VALUE>` on the command line prints a `stderr` security warning because shells such as PowerShell `PSReadLine` log typed commands to history.
+</Aside>
+
+---
+
+## Subcommands at a Glance
+
+| Command | Aliases | Purpose |
+| :--- | :--- | :--- |
+| [`setup`](#setup) | `init` | Initialize a new encrypted `.devvault` container |
+| [`shell`](#shell) | `unlock`, `interactive` | Open interactive session or direct injected shell |
+| [`tui`](#tui) | | Launch full-screen native Terminal UI (Windows) |
+| [`status`](#status) | | Inspect container format, generation, and KDF metadata |
+| [`projects`](#projects) | | List, create, or delete projects |
+| [`list`](#list) | | List keys in a project environment (masked by default) |
+| [`get`](#get) | | Print one secret value raw to stdout (for piping) |
+| [`set`](#set) | | Set or update a variable (hidden value prompt when omitted) |
+| [`delete`](#delete) | | Remove a variable from an environment |
+| [`generate`](#generate) | | Generate a CSPRNG secret (`16-128` chars) and optionally store it |
+| [`keygen`](#keygen) | | Generate a private 32-byte key-file with owner-only NTFS ACL |
+| [`import`](#import) | | Statically parse and import a `.env` file into a project |
+| [`export`](#export) | | Export an environment in `.env` format to stdout or private file |
+| [`run`](#run) | | Execute a child command with secrets injected solely in RAM |
+| [`backup`](#backup) | | Create an authenticated private backup of the vault |
+| [`verify`](#verify) | | Verify envelope/header structure and optionally authenticate payload |
+| [`lock`](#lock) | | Print session lock guarantees (CLI auto-locks on exit) |
+
+---
+
+## Vault Initialization & Status
+
+### `setup`
+Initialize a new `.devvault` container and print the one-time `DV1-...` emergency recovery code.
+
+- **Alias**: `init`
+- **Flags**: `-p, --password <PASSWORD>` *(optional; prompts with confirmation when omitted)*
+
+```powershell
+vault setup
+vault --key-file C:\secrets\master.key setup
+```
+
+### `status`
+Show vault state, file path, `DEVV` format version, generation counter, file size, and Argon2id baseline parameters (`m`, `t`, `p`). Does not unlock or require credentials.
+
+```powershell
+vault status
+```
+
+### `verify`
+Verify the cryptographic integrity of the vault file.
+
+- **Flags**: `--structure-only` *(inspect binary envelope & CBOR header bounds without unlocking; conflicts with `--key-file`)*
+
+```powershell
+vault verify
+vault verify --structure-only
+```
+
+### `backup`
+Create a verified, private encrypted backup copy (enforces owner-only Windows NTFS permissions).
+
+```powershell
+vault backup C:\Backups\keepr-vault.devvault
+```
+
+### `keygen`
+Generate a fresh 32-byte OS CSPRNG key-file protected with owner-only NTFS permissions.
+
+- **Args**: `<PATH>`
+- **Flags**: `--force` *(overwrite existing file safely via atomic private write)*
+
+```powershell
+vault keygen C:\secrets\master.key
+vault keygen C:\secrets\master.key --force
+```
+
+### `lock`
+Explains session custody: one-shot subcommands lock and zeroize keys immediately on exit; interactive shells lock on `lock`, `exit`, idle timeout, or OS lock/sleep.
+
+---
+
+## Interactive Modes
+
+### `tui`
+Launch Keepr's full-screen terminal UI on Windows 10/11. Requires an interactive TTY.
+
+```powershell
+vault tui
+vault --vault-file C:\secrets\project.devvault tui
+```
+
+### `shell`
+Open the interactive Keepr command shell, or pre-inject one project into a child PowerShell terminal directly.
+
+- **Aliases**: `unlock`, `interactive`
+- **Args**: `[PROJECT]` *(optional; when supplied, opens an injected PowerShell directly)*
+- **Flags**: `-e, --env <ENV>` *(default: `development`)*, `-p, --password <PASSWORD>`
+
+```powershell
+# Interactive Keepr workspace
+vault shell
+
+# Direct injected child PowerShell scoped to billing-api [staging]
+vault shell billing-api --env staging
+```
+
+---
+
+## Projects & Variables
+
+*Note:* Variable commands accept `<PROJECT>` either **positionally** (`vault list my-app`) or via **`--project <NAME>`** (`vault list --project my-app`).
+
+### `projects`
+List, create, or delete projects.
+
+- **Subcommands**:
+  - `vault projects` *(or `vault projects list`)*
+  - `vault projects create <NAME> [-d, --description <TEXT>]`
+  - `vault projects delete <NAME>`
+- **Flags**: `-p, --password <PASSWORD>`
+
+```powershell
+vault projects
+vault projects create hello --description "API workspace"
+vault projects delete old-demo
+```
+
+### `list`
+List variables in a project environment. Masks secret values unless `--reveal` is passed.
+
+- **Syntax**: `vault list <PROJECT> [-e <ENV>] [--reveal]` or `vault list --project <NAME> [-e <ENV>] [--reveal]`
+- **Flags**: `-e, --env <ENV>` *(default: `development`)*, `--reveal`, `-p, --password <PASSWORD>`
+
+```powershell
+vault list hello --env hello-2
+vault list --project hello --env development --reveal
+```
+
+### `get`
+Print a single raw variable value to `stdout` cleanly (for piping into tools; exits non-zero if missing).
+
+- **Syntax**: `vault get <PROJECT> <KEY> [-e <ENV>]` or `vault get --project <NAME> <KEY> [-e <ENV>]`
+
+```powershell
+$token = vault get my-api GITHUB_TOKEN --env production
+```
+
+### `set`
+Store or update a variable in a project environment (creates the project if it does not yet exist). Omits echo when `<VALUE>` is left off.
+
+- **Syntax**: `vault set <PROJECT> <KEY> [VALUE] [-e <ENV>] [--plain] [-c <CAT>]`
+- **Flags**: `-e, --env <ENV>` *(default: `development`)*, `--plain` *(non-secret config)*, `-c, --category <CAT>`, `-p, --password <PASSWORD>`
+
+```powershell
+# Recommended: hidden prompt (nothing written to shell history)
+vault set my-api STRIPE_SECRET_KEY --env production --category Payments
+
+# Non-secret flag with category
+vault set my-api LOG_LEVEL info --plain --category Runtime
+```
+
+### `delete`
+Remove a variable from a project environment.
+
+- **Syntax**: `vault delete <PROJECT> <KEY> [-e <ENV>]`
+
+```powershell
+vault delete my-api DEPRECATED_KEY --env staging
+```
+
+### `generate`
+Generate a high-entropy URL-safe secret using OS CSPRNG (`16` to `128` chars, default `32`). Can either print to terminal or save directly into a project environment without displaying the secret on screen.
+
+- **Flags**:
+  - `--length <LEN>` *(default `32`, valid range `16-128`)*
+  - `--project <NAME>` *(requires `--key`)*
+  - `-e, --env <ENV>` *(default `development`)*
+  - `--key <KEY>` *(requires `--project`)*
+  - `--plain`
+  - `-c, --category <CAT>`
+  - `-q, --quiet` *(print raw token only when not storing in vault)*
+  - `-p, --password <PASSWORD>`
+
+```powershell
+# Generate and print a 48-character token
+vault generate --length 48
+
+# Generate and save straight into Vault without echoing plaintext
+vault generate --project my-api --env production --key SESSION_SIGNING_KEY --length 64
+```
+
+---
+
+## `.env` Import, Export & Child Process Execution
+
+### `import`
+Import variables from a `.env` file using Keepr's static `EnvParser` (no shell expansion). Creates the project if needed.
+
+- **Syntax**: `vault import <PROJECT> <FILE> [-e <ENV>]`
+
+```powershell
+vault import my-web-app .env.local --env development
+```
+
+### `export`
+Export environment variables in `.env` format to `stdout` or a private file (`--out` uses atomic owner-only Windows NTFS permissions, refuses overwrite, and prints a plaintext disk warning).
+
+- **Syntax**: `vault export <PROJECT> [-e <ENV>] [-o, --out <PATH>]`
+
+```powershell
+vault export my-web-app --env staging --out .env.staging
+```
+
+### `run`
+Unlock the vault, strip host Keepr credentials, filter reserved execution variables, inject the selected project/environment secrets strictly into child process RAM, and run `<COMMAND>...`.
+
+- **Syntax**: `vault run <PROJECT> [-e <ENV>] -- <COMMAND>...` *(or `vault run --project <NAME> --env <ENV> -- <COMMAND>...`)*
+
+```powershell
+vault run my-web-app --env development -- npm run dev
+vault run --project my-api --env production -- python server.py
+vault run --project hello --env hello-2 -- cmd /c "echo READY"
+```

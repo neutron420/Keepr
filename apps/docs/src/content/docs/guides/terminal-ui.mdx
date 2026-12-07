@@ -1,0 +1,74 @@
+---
+title: Terminal UI (`vault tui`)
+description: Operate Keepr from a native full-screen Ratatui terminal interface inside Windows Terminal or PowerShell.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Keepr includes a native Windows terminal interface built with Rust (`ratatui` + `crossterm`). It connects directly to the exact same `.devvault` storage engine, Argon2id/XChaCha20-Poly1305 crypto, file locks, and session lock guards as the Desktop App and CLI.
+
+```powershell
+# Launch using default vault path (%APPDATA%\Keepr\vault.devvault or $KEEPR_PATH)
+vault tui
+
+# Launch with a custom vault and/or dual-factor key-file
+vault --vault-file C:\secrets\project.devvault --key-file C:\secrets\master.key tui
+```
+
+<Aside type="note">
+`vault tui` runs inside the alternate console screen buffer and requires an interactive Windows 10/11 TTY on stdin/stdout.
+</Aside>
+
+---
+
+## Global & Unlock Keyboard Shortcuts
+
+| Context | Key | Action |
+| :--- | :--- | :--- |
+| Global | `1` – `8` *(or `Alt+1` – `Alt+8` while typing)* | Jump directly to Overview, Projects, Secrets, Run, Import, Export, Backup, or Settings |
+| Global | `Ctrl+K` | Open the Command Palette (`Ctrl+K` jumps across screens & actions quickly) |
+| Global | `Ctrl+R` | Reload and re-verify vault state from disk |
+| Global | `L` | Lock vault immediately and wipe in-memory keys/secrets |
+| Global | `q` / `Ctrl+C` | Lock vault cleanly and exit back to terminal |
+| Unlock / Setup | `F2` | Switch between Master Password and Recovery Code mode |
+| Unlock / Setup | `Ctrl+H` | Peek/unmask typed credential temporarily |
+| Unlock / Setup | `Ctrl+G` | Generate a 32-byte owner-only key-file during Setup |
+
+---
+
+## Walkthrough of the 8 TUI Screens
+
+1. **Overview (`1`)**
+   Displays live vault health (`%APPDATA%\Keepr\vault.devvault`), Vault ID, `DEVV v2` format & generation, Argon2id parameters, file size, session countdown timer, project/secret totals, and `v` to cycle active environment.
+
+2. **Projects (`2`)**
+   Press `/` to filter projects, `n` to create a project, `r` to rename, `e` to add a custom environment (for example `qa` or `hello-2`), `d` to delete (confirmation-gated), or `Enter` to open its Secrets view.
+
+3. **Secrets (`3`)**
+   - Variables render with **fixed-length masks (`••••••••••••`)** so secret length is never leaked on screen.
+   - `/` searches **key names and category tags only** (never plaintext values).
+   - `a` adds a variable, `e` edits value/metadata, `d` deletes (with confirmation), `v` switches environments, and `Ctrl+G` inside the modal generates a 32-character CSPRNG secret without touching clipboard or shell history.
+   - `r` reveals the selected variable for **10 seconds**, clearing automatically on expiry, row movement, view change, or lock without touching the Windows clipboard.
+
+4. **Run (`4`)**
+   Parses commands without invoking a shell wrapper, resolves Windows `PATHEXT` binaries (`npm.cmd`, `python.exe`, `cargo.exe`), suspends TUI alternate/raw mode cleanly, injects project variables solely into child process RAM (stripping `KEEPR_*`/`DEVVAULT_*` host creds and filtering reserved keys, then zeroizing buffers after spawn), restores TUI state on exit, and revalidates disk state.
+
+5. **Import (`5`)**
+   Validates `.env` files statically using Keepr's `EnvParser` AST plus `validate_env_key`, previews key names and conflict indicators without displaying plaintext secret values, toggles conflict strategy (`Overwrite existing` vs `Skip existing`), and prompts confirmation before overwriting.
+
+6. **Export (`6`)**
+   Shows an explicit disk plaintext warning before exporting, writes with Windows NTFS owner-only permissions (`Current User + SYSTEM`), and refuses overwriting existing files unless explicitly toggled.
+
+7. **Backup (`7`)**
+   Creates verified encrypted `.devvault` backups, inspects backup headers and generations prior to restore, gates restores behind confirmation (locking active unlocked state automatically), and rotates your `DV1-...` emergency recovery code.
+
+8. **Settings (`8`)**
+   Configures session idle timeout (`5m`, `15m`, `30m`, `60m`), **Dark Slate** / **ANSI-16** color profile, **Unicode** / **ASCII** borders, reduced-motion mode, mouse toggle, and Master Password rotation. Non-sensitive UI preferences persist cleanly in `%APPDATA%\Keepr\tui-prefs.json` (never passwords or secrets).
+
+---
+
+## Terminal Security Safeguards
+
+- **OS Auto-Lock & Stale Worker Rejection**: Locks automatically on idle expiration or Windows lock/logoff/sleep events (`WM_WTSSESSION_CHANGE` & `PBT_APMSUSPEND`). Async Argon2id unlock tasks carry session generation counters so stale results after cancel/lock are dropped immediately.
+- **Control-Sequence Sanitization**: Untrusted project names, keys, file paths, and error messages have ANSI CSI/OSC escape sequences and C0/C1 control characters stripped before rendering to the terminal.
+- **Unlock Cooldowns**: Repeated wrong passwords trigger Keepr's shared `UnlockBackoff` exponential cooldown (`2s` -> `4s` -> ... capped at `30s`).

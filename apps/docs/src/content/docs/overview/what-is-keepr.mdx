@@ -1,0 +1,65 @@
+---
+title: What Is Keepr & Why It Exists
+description: Understand what Keepr does, the real security problems it solves for Windows developers, and how its Desktop, TUI, and CLI interfaces work together.
+---
+
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
+
+**Keepr** is an open-source, offline-first developer secrets manager built for **Windows 10 and Windows 11**. Instead of leaving plaintext `.env` files scattered across project folders or uploading credentials to remote cloud services, Keepr seals all of your projects, environments, API keys, database URLs, and configuration values inside a single encrypted binary container (`.devvault`) on your local machine.
+
+Every interface - the **Desktop App (`keepr.exe`)**, the **Native Terminal UI (`vault tui`)**, and the **CLI & Interactive Shell (`vault`)** - runs natively in Rust against the exact same storage engine, cryptographic primitives, and OS lock safeguards.
+
+---
+
+## Why Keepr Was Built
+
+Developers handle sensitive values every day during local builds and testing:
+
+- **Third-Party API Keys**: OpenAI, Stripe, GitHub tokens, webhook secrets
+- **Database & Queue URLs**: Local, staging, and production PostgreSQL or Redis connection strings
+- **Signing & Auth Credentials**: JWT secrets, OAuth client secrets, encryption keys
+- **Multi-Environment Variables**: Separate configs across `development`, `staging`, `production`, and custom environments
+
+Relying on ad-hoc files or generic tools creates three common problems:
+
+1. **Plaintext `.env` Sprawl**: Leaving `.env` files in project directories invites accidental Git commits, plaintext cloud-drive sync leaks, or stale copies sitting around after work finishes.
+2. **Cloud Vault Lock-In**: Hosted secrets managers require accounts, recurring plans, constant internet access, and trusting third-party servers with sensitive credentials.
+3. **Plain OS Keychains Lack Developer Workflow**: Generic credential managers do not group variables cleanly by project and environment, parse `.env` imports/conflicts safely, or inject variables straight into `npm`, `python`, or `cargo` commands.
+
+Keepr keeps everything **local, structured, fast, and recoverable offline**.
+
+---
+
+## How Keepr Organizes Secrets
+
+Keepr models your workspace cleanly in four levels:
+
+1. **Vault Container (`vault.devvault`)**: One encrypted binary file stored by default at `%APPDATA%\Keepr\vault.devvault` with NTFS owner-only permissions.
+2. **Projects**: One entry per app or service (for example `billing-api`, `frontend-web`, or `cli-worker`), using names with letters, digits, hyphens, or underscores.
+3. **Environments**: Every new project starts with `development`, `staging`, and `production`, and you can add custom environments (such as `qa`, `preview`, or `hello-2`).
+4. **Variables**: Key-value pairs inside each environment (`[A-Za-z0-9_]+`, 1-128 chars), marked either as masked secrets (`--plain` omitted) or non-secret config (`--plain`), with optional category tags.
+
+<Aside type="note" title="Zero Demo or Default Credentials">
+Keepr ships **no** pre-populated vaults, default passwords, or demo keys. Every user starts cleanly with an empty vault initialized under their own unique random `VaultID`, Argon2id salt, and 256-bit Data Encryption Key.
+</Aside>
+
+---
+
+## Three Interfaces, One Shared Vault
+
+All three interfaces read and modify the exact same vault container on disk, coordinated with OS file locks (`StorageEngine::lock_writer`) and generation checks so concurrent edits never silently overwrite each other.
+
+| Interface | How You Launch It | Best Used For |
+| :--- | :--- | :--- |
+| **Desktop App** | `keepr.exe` (Tauri v2 + React UI) | Visual dashboard, project browsing, timed reveals, private 30s clipboard copy, Windows Hello unlock |
+| **Terminal UI (TUI)** | `vault tui` (Native Ratatui UI) | Keyboard-first terminal workflow with command palette (`Ctrl+K`), fixed masks, `.env` preview import, and command runner |
+| **CLI & Interactive Shell** | `vault` / `vault <command>` | Scripts, automation, one-shot `vault run`, `.env` import/export, backups, keygen, and verification |
+
+<CardGrid>
+	<Card title="Next: Install or Build Keepr" icon="rocket">
+		Get `vault.exe` and `keepr.exe` running on your Windows machine in minutes. See [Installation & Building](/overview/installation/).
+	</Card>
+	<Card title="Jump Straight Into Operations" icon="open-book">
+		Ready to initialize your vault and run your first command? Go to [Quick Start](/guides/quick-start/).
+	</Card>
+</CardGrid>

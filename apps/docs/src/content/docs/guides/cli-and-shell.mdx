@@ -1,0 +1,89 @@
+---
+title: Operating the CLI & Interactive Shell
+description: Learn when to use one-shot CLI commands versus Keepr's long-lived interactive shell, with real workflows and safety controls.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Keepr's `vault.exe` binary works in two ways: **one-shot commands** for scripts and quick runs, and an **interactive session shell** when you want to stay unlocked while editing multiple projects or secrets.
+
+---
+
+## Interactive Shell (`vault` / `vault shell`)
+
+Run `vault` with no subcommands in an interactive terminal to open Keepr's interactive prompt:
+
+```powershell
+vault
+# or with a custom vault / key-file:
+vault --vault-file C:\secrets\work.devvault --key-file C:\secrets\work.key
+```
+
+### Interactive Shell Flow
+
+<Steps>
+
+1. **Unlock Once**
+   - Enter your hidden Master Password at `Unlock Password:`.
+   - Use `:r` at the lock prompt to unlock with your emergency recovery code (`DV1-...`).
+   - Use `:k <path>` at the lock prompt to attach or clear a key-file (`:k` clears it), with an automatic NTFS permission check.
+   - Repeated wrong passwords trigger Keepr's exponential cooldown (`2s` -> `4s` -> ... up to `30s` starting on the 3rd failure).
+
+2. **Select Project & Environment**
+
+   ```text
+   projects               # List all projects
+   create billing-api     # Create & select project
+   use billing-api        # Select existing project
+   env staging            # Switch active environment
+   ```
+
+3. **Manage Secrets Without Writing Disk `.env` Files**
+
+   ```text
+   set API_KEY            # Prompts hidden input cleanly (no echo)
+   set DEBUG true --plain --category Config
+   list                   # Masked view
+   list -r                # Revealed view (use cautiously)
+   get API_KEY            # Print single value
+   delete OLD_TOKEN
+   ```
+
+4. **Launch Commands or Subshells From Inside the Session**
+
+   ```text
+   run -- npm run dev
+   run -e production -- python manage.py migrate
+   shell                  # Opens an injected child PowerShell for the active project/env
+   ```
+
+5. **Lock or Exit**
+   - Type `lock` to zeroize the in-memory `SessionManager` immediately.
+   - Type `exit` or `quit` to lock and close cleanly.
+   - Sessions also auto-lock automatically on idle timeout or when Windows locks, logs off, disconnects RDP, or suspends (`WM_WTSSESSION_CHANGE` & `PBT_APMSUSPEND`).
+
+</Steps>
+
+---
+
+## Direct Injected Subshell Shortcut (`vault shell <PROJECT>`)
+
+If you already know which project and environment you want loaded into a fresh PowerShell window right from your main terminal:
+
+```powershell
+vault shell my-api --env staging
+```
+
+Keepr unlocks, injects `my-api [staging]` variables into the child `powershell.exe -NoLogo` RAM block, prints a reminder not to dump env values, and discards every secret cleanly as soon as you type `exit`.
+
+---
+
+## Built-In CLI Safety Warnings
+
+To protect developers from accidental leaks while working fast, the CLI automatically warns on `stderr` in three situations:
+
+<Aside type="caution" title="Keep Secrets Out of Shell History">
+- Passing `--password` (`-p`) on any subcommand emits a warning because PowerShell `PSReadLine` records command lines to history on disk and other user-space tools can inspect process arguments. Omit `--password` to use Keepr's hidden prompt.
+- Passing `<VALUE>` inline in `vault set <PROJECT> <KEY> <VALUE>` (without `--plain`) emits a warning for the same reason. Omit `<VALUE>` so Keepr prompts cleanly without echo.
+- Launching an interactive persistent shell via `vault run ... -- powershell` (or `cmd` without `/c`) prints a reminder not to log `$env:` values and to type `exit` when done.
+</Aside>

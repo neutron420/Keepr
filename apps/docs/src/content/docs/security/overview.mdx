@@ -1,0 +1,41 @@
+---
+title: Security Controls & Safeguards
+description: Comprehensive overview of Keepr's cryptographic protections, Windows OS controls, runtime hardening, and CI repository checks.
+---
+
+Keepr enforces defense in depth across cryptography, process isolation, Windows OS permissions, UI presentation, and repository hygiene.
+
+---
+
+## Core Cryptographic Protections
+
+| Layer | Mechanism | Details |
+| :--- | :--- | :--- |
+| **Password KDF** | **Argon2id (RFC 9106)** | Default `64 MiB` (`65536 KiB`), `3` iterations, `4` parallel lanes, `32-byte` OS CSPRNG salt. Strict validation bounds on load: `32-1024 MiB`, `t=1..20`, `p=1..16`. |
+| **Subkey Derivation** | **HKDF-SHA256** | Domain-separated extraction/expansion (`devvault:kek:v1`, `devvault:recovery:v1`, `devvault:wh:challenge:v1`, `devvault:wh:kek:v1`). Mixes optional key-file bytes cleanly when enrolled. |
+| **Authenticated Encryption** | **XChaCha20-Poly1305** | 256-bit keys, 192-bit (`24-byte`) OS CSPRNG nonces per wrap & payload write, 128-bit Poly1305 tags. |
+| **Format v2 Header Integrity** | **CBOR Hash in AAD** | `AAD_payload,v2` includes `SHA256(Raw CBOR Header Bytes)` alongside `VaultID`, version, and generation counter. Any tampering with KDF params, slots, or timestamps fails decryption. |
+| **Emergency Recovery** | **Crockford Base32 + CRC-16** | `256-bit` OS CSPRNG recovery key formatted as `DV1-...` with typo-tolerant decoding and CRC-16 validation. |
+
+---
+
+## Memory, Process & OS Hardening
+
+- **Physical Memory Pinning (`VirtualLock`)**: `LockedMemoryBuffer` / `SessionKey` pins the active Data Encryption Key page in physical RAM on Windows, wipes bytes via `zeroize`, then calls `VirtualUnlock`.
+- **Zeroization & Redaction**: Core secret and key wrappers implement `ZeroizeOnDrop` with redacted `[REDACTED]` `Debug` formatting; Desktop IPC password parameters zeroize on return/error; child env buffers in CLI and TUI zeroize right after `cmd.spawn()`.
+- **Owner-Only NTFS DACLs**: `create_private_file` strips inherited permissions (`D:P`) and allows only `Owner Rights` (`OW`) and `NT AUTHORITY\SYSTEM` (`SY`). Applies to `.devvault` containers, encrypted backups, `vault keygen` key-files, and `vault export --out` files.
+- **External Key-File ACL Auditing**: `audit_private_file_acl` inspects user-supplied `--key-file` paths on Windows via `GetNamedSecurityInfoW` and warns if non-owner accounts (`Users`, `Everyone`, etc.) have access.
+- **Automatic Session Locking**: Idle timers (`15m` default; configurable `5m-60m` in TUI) plus Windows lock, logoff, RDP disconnect, and sleep notifications (`WM_WTSSESSION_CHANGE` & `PBT_APMSUSPEND`) immediately wipe active session keys.
+- **Exponential Failed-Unlock Backoff**: Shared `UnlockBackoff` allows 2 free retries, then enforces `2s -> 4s -> 8s -> 16s -> 30s` cooldowns across CLI interactive shell, TUI, and Desktop (`unlock_vault` & `unlock_with_windows_hello`).
+- **Desktop Screen & Clipboard Guardrails**:
+  - Applies `SetWindowDisplayAffinity(..., WDA_EXCLUDEFROMCAPTURE)` on startup on Windows.
+  - Marks private clipboard copies with `ExcludeClipboardContentFromMonitorProcessing` and clears them after **30 seconds** (or window close).
+  - Enforces a strict Tauri Content Security Policy (`object-src 'none'`, `frame-ancestors 'none'`, `script-src 'self'`).
+
+---
+
+## Runtime Injection & Repository Hygiene
+
+- **No Shell Expansion in `vault run` or `.env` Parsing**: Commands execute directly using Windows `PATHEXT` resolution; `.env` imports use a pure Rust AST parser with zero shell evaluation.
+- **Host Credential & Hijack-Key Filtering**: `KEEPR_PASSWORD`, `DEVVAULT_PASSWORD`, `KEEPR_KEY_FILE`, and `DEVVAULT_KEY_FILE` are stripped from spawned processes, and reserved keys (`PATH`, `COMSPEC`, `NODE_OPTIONS`, `LD_PRELOAD`, `KEEPR_*`, `DEVVAULT_*`, etc.) are blocked from both storage and runtime injection.
+- **CI Hygiene Gate**: GitHub Actions verifies zero tracked `.devvault`, `.key`, `.keyfile`, `.secret`, or non-example `.env` files exist in the repository on every commit.

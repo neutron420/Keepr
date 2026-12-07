@@ -1,0 +1,105 @@
+---
+title: Installation & Building
+description: Prerequisites, installing the Keepr CLI & TUI binary, and building the Desktop application from source on Windows.
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Keepr currently targets **Windows 10 (1903+) and Windows 11 (`x86_64`) only** so its NTFS Access Control Lists, Windows `VirtualLock` memory pinning, private clipboard protections, and OS session lock monitors work natively.
+
+| Platform | Status | Notes |
+| :--- | :---: | :--- |
+| **Windows 10 (1903+) & Windows 11 (`x86_64`)** | **Supported** | Desktop (`keepr.exe`), Terminal UI (`vault tui`), and CLI (`vault.exe`). |
+| **Linux / macOS** | **Not Supported Yet** | Future cross-platform expansion planned for later releases; `vault tui` enforces Windows target compilation. |
+
+---
+
+## Prerequisites
+
+- **Rust Stable Toolchain** (`cargo` + `rustc`, 2021 edition)
+- **Visual Studio C++ Build Tools** (MSVC linker & Windows SDK)
+- **Node.js 20+** *(only needed if you want to build the Tauri Desktop app in `apps/desktop`)*
+
+---
+
+## Build & Install
+
+<Tabs>
+	<TabItem label="CLI & TUI (vault.exe)">
+		<Steps>
+
+		1. **Clone the repository**
+
+		   ```powershell
+		   git clone https://github.com/neutron420/Keepr.git
+		   cd Keepr
+		   ```
+
+		2. **Install `vault.exe` onto your Cargo `PATH`**
+
+		   ```powershell
+		   cargo install --path apps/cli
+		   ```
+
+		   *(To update an already installed build later, close any open `vault run` / `vault tui` terminal sessions first and run `cargo install --path apps/cli --force`.)*
+
+		3. **Verify installation**
+
+		   ```powershell
+		   vault --version
+		   vault status
+		   ```
+
+		</Steps>
+	</TabItem>
+	<TabItem label="Desktop App + Full Workspace">
+		<Steps>
+
+		1. **Build the React frontend**
+
+		   ```powershell
+		   cd apps/desktop
+		   npm ci
+		   npm run build
+		   cd ..\..
+		   ```
+
+		2. **Run tests and build release binaries**
+
+		   ```powershell
+		   cargo test --workspace
+		   cargo build --workspace --release
+		   ```
+
+		   Release outputs are written to `target/release/vault.exe` and `target/release/keepr-desktop.exe` (or package installers with `npx tauri build` inside `apps/desktop`).
+
+		</Steps>
+	</TabItem>
+</Tabs>
+
+---
+
+## Vault File Location
+
+By default, Keepr stores your vault container at:
+
+```text
+%APPDATA%\Keepr\vault.devvault
+```
+
+*(If a legacy `%APPDATA%\DevVault\vault.devvault` file already exists while the Keepr path does not, Keepr detects and uses it seamlessly.)*
+
+You can point CLI or TUI commands at any separate vault (for example work vs personal) without moving files:
+
+```powershell
+# Per-command override
+vault --vault-file C:\secrets\work.devvault status
+
+# Session environment override
+$env:KEEPR_PATH = "C:\secrets\work.devvault"
+vault tui
+```
+
+<Aside type="tip" title="Keeping Windows `vault.exe` Unlocked Before Upgrading">
+If `vault run ... -- powershell` or `vault tui` is currently running, Windows holds a file lock on `C:\Users\<You>\.cargo\bin\vault.exe`. Exit those processes before running `cargo install --path apps/cli --force`.
+</Aside>

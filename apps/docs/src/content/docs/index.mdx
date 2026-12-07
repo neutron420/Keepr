@@ -1,0 +1,95 @@
+---
+title: Keepr
+description: Local-first, zero-cloud developer secrets vault for Windows across Desktop, Terminal UI, and CLI.
+template: splash
+hero:
+  title: Keep your secrets offline, encrypted, and out of .env files.
+  tagline: Keepr is a local-first Windows developer secrets vault. Organize API keys, database URLs, and multi-environment variables inside a single encrypted container, and inject them cleanly into your apps in RAM.
+  image:
+    file: ../../assets/keepr-logo.png
+    alt: Keepr Vault logo
+  actions:
+    - text: About Keepr & Setup
+      link: /overview/what-is-keepr/
+      icon: right-arrow
+    - text: All vault Commands
+      link: /reference/cli/
+      icon: open-book
+      variant: minimal
+---
+
+import { Card, CardGrid, Steps, LinkCard } from '@astrojs/starlight/components';
+
+## Why Keepr Exists
+
+Developers constantly juggle database connection strings, payment keys, signing tokens, and third-party API secrets across local projects. Traditional workflows break down in predictable ways:
+
+<CardGrid stagger>
+	<Card title="Eliminates Plaintext .env Sprawl" icon="document">
+		Instead of leaving `.env`, `.env.local`, and `.env.production` files scattered on disk where Git commits, backups, or indexing tools can leak them, Keepr seals everything inside one authenticated `.devvault` file.
+	</Card>
+	<Card title="100% Local & Zero-Cloud" icon="laptop">
+		No SaaS accounts, no remote sync servers, no subscriptions, and zero telemetry. Once built or installed, Keepr needs zero internet access to manage or run your secrets.
+	</Card>
+	<Card title="Desktop, Native TUI & CLI" icon="setting">
+		Switch freely between `keepr.exe` (Desktop UI), `vault tui` (Windows Terminal UI), and `vault <command>` (CLI & interactive shell). All three share the exact same file-locked vault container.
+	</Card>
+	<Card title="Authenticated Cryptography & Windows ACLs" icon="approve-check-circle">
+		Protected at rest with XChaCha20-Poly1305 and Argon2id, pinned in physical RAM via Windows `VirtualLock`, zeroized on lock/sleep, and stored with owner-only NTFS permissions.
+	</Card>
+</CardGrid>
+
+## Operate Keepr in Three Steps
+
+<Steps>
+
+1. **Initialize your encrypted vault once**
+
+   ```powershell
+   vault setup
+   ```
+
+   Choose a strong Master Password (at least 12 characters) and store the offline emergency recovery code (`DV1-...`) safely.
+
+2. **Add or import your project secrets**
+
+   ```powershell
+   # Import an existing .env file or set variables cleanly via hidden prompt
+   vault import my-web-app .env.local --env development
+   vault set my-web-app DATABASE_URL
+   ```
+
+3. **Run your app with secrets injected only in RAM**
+
+   ```powershell
+   vault run my-web-app --env development -- npm.cmd run dev
+   ```
+
+   Keepr decrypts your variables into the child process environment in memory only. No `.env` file is written to disk, and Keepr credentials are stripped automatically.
+
+</Steps>
+
+## Explore the Documentation
+
+<CardGrid>
+	<LinkCard
+		title="What Is Keepr & How It Works"
+		description="Understand the problem Keepr solves, project/environment structure, and how its three interfaces work together."
+		href="/overview/what-is-keepr/"
+	/>
+	<LinkCard
+		title="How to Operate Keepr"
+		description="Step-by-step operator guides for CLI, Terminal UI (vault tui), Desktop App, .env workflows, and backup recovery."
+		href="/guides/quick-start/"
+	/>
+	<LinkCard
+		title="vault CLI Command Reference"
+		description="Complete syntax, flags, and PowerShell examples for every vault command from setup to vault run."
+		href="/reference/cli/"
+	/>
+	<LinkCard
+		title="Security & Architecture"
+		description="Cryptographic specification, password & ACL enforcement, child-env isolation, threat model, and known boundaries."
+		href="/security/overview/"
+	/>
+</CardGrid>

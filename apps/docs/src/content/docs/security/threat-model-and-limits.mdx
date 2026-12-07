@@ -1,0 +1,53 @@
+---
+title: Threat Model & Security Boundaries
+description: Honest breakdown of Keepr's mitigations, verification status, inherent Windows user-mode limitations, and vulnerability disclosure.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Keepr aims to be completely transparent about both what it protects against cleanly and where OS-level boundaries begin.
+
+---
+
+## Key Threat Mitigations (STRIDE Summary)
+
+| Threat Category | Threat Vector | Keepr Mitigation |
+| :--- | :--- | :--- |
+| **Vault Theft / Offline Brute Force** | Copying `.devvault` from disk or backups | Full `XChaCha20-Poly1305` encryption + `Argon2id` (`64 MiB`, `t=3`, `p=4`), strong master password enforcement (`>= 12` chars + complexity checks), and optional 32-byte key-file factor. |
+| **Header / Metadata Tampering** | Modifying KDF parameters, version, or wrapping slots inside `.devvault` | `DEVV v2` binds `SHA-256(CBOR Header)` + `VaultID` + `generation` directly into the payload AEAD AAD; any single bit flip fails authentication. |
+| **Fraudulent Container Swap** | Replacing `.devvault` with a fake container | Unique `VaultID` is embedded in every wrapping/payload AAD; wrong vault fails Poly1305 authentication. |
+| **Oversized Header DoS** | Crafted header demanding gigabytes of RAM | Enforces `header_len <= 64 KiB` and `Argon2id` bounds (`m <= 1024 MiB`, `t <= 20`, `p <= 16`) prior to allocation/derivation. |
+| **Multi-User Machine Exposure** | Sibling non-admin Windows users reading vault/key/export files | Owner + `SYSTEM` NTFS DACLs (`D:P(A;;FA;;;OW)(A;;FA;;;SY)`) plus `audit_private_file_acl` checks on external `--key-file` inputs. |
+| **Child Process / Env Hijacking** | Malicious `.env` overwriting `PATH`, `NODE_OPTIONS`, or `KEEPR_*` | `validate_env_key` & `apply_injected_process_env` block reserved host keys and strip `KEEPR_*` / `DEVVAULT_*` host creds before `spawn()`. |
+| **Interrupted Saves** | Crash/power cut mid-save | Cooperative writer lock + private temp file + `sync_all` + atomic rename (`StorageEngine::commit_atomic`). |
+
+---
+
+## Inherent User-Mode OS Limitations
+
+<Aside type="caution" title="Realistic Security Boundaries">
+Like every local password or secrets manager, Keepr runs inside your Windows user account and cannot invent hardware isolation boundaries the OS itself does not provide to user-mode apps:
+
+1. **Same-User Malware**: Malware executing under your same unlocked Windows user account (or with Administrator/SYSTEM privilege) can attach a debugger (`OpenProcess`) or read user-space process memory. Likewise, any app launched with `vault run` can read the environment variables injected into its own `process.env`.
+2. **UI Reveal / WebView2 JS Memory**: Temporarily revealing a secret in Desktop loads a plaintext string into WebView2/V8 memory until garbage collection reclaims it; hiding, switching views, or locking clears application references immediately. In Terminal UI / CLI, host terminal scrollback and OS screen-capture tools remain outside Keepr's user-mode control.
+3. **Offline Vault Rollback**: Without an external remote timestamp server, an attacker with write access to `.devvault` who possesses an older valid snapshot and valid credentials could restore that older file offline.
+4. **Windows Hello Package Scoping**: Hardware-isolated `KeyCredentialManager` scoping requires an MSIX or Sparse Package identity (`scripts/register-dev-identity.ps1`). Unpackaged binaries fall back cleanly to Master Password / Key-File / Recovery Code.
+</Aside>
+
+---
+
+## Release Verification Notes
+
+- **Automated Coverage**: Cryptographic primitives, property-based `.env` & recovery roundtrips, storage fault injection, CLI parsing & import guards, TUI security/masking/rendering, and Desktop multi-writer sync tests pass cleanly across the Rust workspace.
+- **Release Code Signing**: Release workflows generate `SHA256SUMS.txt` checksums for integrity verification; binaries/installers remain unsigned until configured with an Authenticode signing certificate.
+- **Manual Windows Checks Recommended Before Public Binary Distribution**: Multi-account NTFS denial testing from a second non-admin Windows user, hardware MSIX Windows Hello enrollment/cancel/unlock, and live interactive clipboard verification (`private_clipboard_expiry`).
+
+---
+
+## Reporting Security Issues
+
+If you discover a vulnerability or cryptographic concern in Keepr, please report it privately before public disclosure:
+
+- **Security Contact**: [fnaticritesh2004@gmail.com](mailto:fnaticritesh2004@gmail.com)
+- **Repository**: [github.com/neutron420/Keepr](https://github.com/neutron420/Keepr)
+- **License**: Apache License, Version 2.0

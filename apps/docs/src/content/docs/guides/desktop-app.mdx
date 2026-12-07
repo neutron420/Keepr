@@ -1,0 +1,49 @@
+---
+title: Desktop App (`keepr.exe`)
+description: How to use the Keepr Tauri v2 + React desktop application for managing projects, secrets, Windows Hello unlock, and private clipboard copy.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+The **Keepr Desktop App (`keepr.exe`)** pairs a React 18 + TypeScript interface with Keepr's Rust security engine inside a hardened Tauri v2 WebView2 shell. The React frontend contains zero cryptographic logic, never touches `.devvault` files directly, and never persists secrets to `localStorage`, `sessionStorage`, or IndexedDB.
+
+---
+
+## Daily Operator Workflow
+
+<Steps>
+
+1. **Setup or Unlock**
+   - On first run, choose a strong Master Password (enforced by Keepr's `validate_master_password_strength` check: minimum 12 chars, no repeating/sequential/common patterns), optionally attach a key-file, and back up your generated `DV1-...` recovery code.
+   - On subsequent launches, unlock via **Master Password** (with optional key-file), **Emergency Recovery Code**, or **Windows Hello** (if enrolled).
+   - Consecutive wrong unlock attempts trigger `UnlockBackoff` cooldowns after 2 retries (`2s` up to `30s`).
+
+2. **Manage Projects, Environments & Variables**
+   - Create projects, organize variables across `development`, `staging`, `production`, or custom environments, assign category labels, and mark values as secret or non-secret config.
+   - Values remain hidden until you explicitly reveal a single secret; switching projects/environments or locking clears revealed UI state immediately.
+
+3. **Private Clipboard Copy (Windows Protected)**
+   - Copying a secret uses [`copy_sensitive_text`](file:///c:/Users/R.K%20Singh/Desktop/vault/apps/desktop/src-tauri/src/clipboard.rs) natively on Windows:
+     - Attaches Windows' `ExcludeClipboardContentFromMonitorProcessing` flag to deter Windows Clipboard History (`Win+V`) and cloud sync.
+     - Automatically clears the clipboard after **30 seconds** (or on window close) unless you replaced the clipboard with something else first.
+
+4. **Import & Export `.env` Safely**
+   - Import `.env` files with conflict handling (overwrite vs skip) validated statically via `EnvParser`.
+
+5. **Backup, Windows Hello & Credential Maintenance**
+   - Create encrypted backups, reset or rotate your Master Password / recovery code, inspect vault status & integrity, and enroll or disable **Windows Hello** hardware signing (`KeyCredentialManager`).
+
+</Steps>
+
+---
+
+## Automatic Desktop Protections
+
+- **Screen Capture Deterrence**: On startup on Windows, the desktop window applies `SetWindowDisplayAffinity(..., WDA_EXCLUDEFROMCAPTURE)` to hide Keepr from standard OS screen capture APIs while unlocked.
+- **OS Lock & Sleep Hooks**: Windows desktop lock (`Win+L`), logoff, remote session disconnect, or suspend immediately zeroizes the in-memory `SessionManager` DEK and clears React secret views (`vault://locked`).
+- **Proactive Idle Watchdog**: A 5-second background watchdog locks the vault automatically once the idle timer expires even if you are not actively clicking inside the window.
+- **Multi-Writer Sync**: Every desktop read/mutation takes Keepr's file lock and revalidates disk changes so edits made from `vault` CLI or `vault tui` are picked up safely without clobbering.
+
+<Aside type="note" title="Windows Hello Package Identity Note">
+Strict Windows `KeyCredentialManager` isolation requires an **MSIX** or **Sparse Package identity** (`scripts/register-dev-identity.ps1`). When running an unpackaged debug binary, Windows Hello may return `0x80073D54` or use user-account scoping - Master Password + Key-File + Recovery Code always remain available.
+</Aside>

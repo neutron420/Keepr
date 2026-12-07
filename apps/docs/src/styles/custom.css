@@ -1,0 +1,51 @@
+:root {
+	--sl-color-accent-low: #17253a;
+	--sl-color-accent: #38bdf8;
+	--sl-color-accent-high: #bae6fd;
+	--sl-content-width: 52rem;
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-low: #e0f2fe;
+	--sl-color-accent: #0369a1;
+	--sl-color-accent-high: #0c4a6e;
+}
+
+/* Keep focus visibility sharp across keyboard navigation and Windows High Contrast mode. */
+:where(a, button, summary, input, [tabindex]):focus-visible {
+	outline: 2px solid var(--sl-color-accent);
+	outline-offset: 2px;
+}
+
+/* Crisp hero logo drop-shadow aligned to rounded squircle corners without boxy edges. */
+.hero img {
+	filter: drop-shadow(0 20px 35px rgb(2 6 23 / 0.24));
+}
+
+/* Ensure wide CLI option tables remain scrollable and readable on smaller viewports. */
+.sl-markdown-content table {
+	display: block;
+	max-inline-size: 100%;
+	overflow-x: auto;
+	border-collapse: collapse;
+}
+
+.sl-markdown-content th,
+.sl-markdown-content td {
+	padding-block: 0.6rem;
+	padding-inline: 0.85rem;
+}
+
+.sl-markdown-content :is(th, td) code {
+	white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+	:where(a, button, summary, input, [tabindex]):focus-visible {
+		outline: 2px solid Highlight;
+	}
+
+	.sl-markdown-content :is(.card, .starlight-aside, table, pre) {
+		border: 1px solid CanvasText;
+	}
+}

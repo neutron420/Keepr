@@ -1,0 +1,77 @@
+---
+title: Architecture & Cryptographic Design
+description: Workspace crate layering, trust boundaries, DEVV v2 binary container layout, and key lifecycle inside Keepr.
+---
+
+Keepr enforces separation of concerns across a modular Cargo workspace so presentation code never handles raw keys or direct vault disk writes.
+
+---
+
+## Cargo Workspace Layering
+
+```text
++----------------------------------------------------------------------------------+
+|                                  Presentation                                    |
+|     Desktop UI (Tauri + React)  |   Native TUI (vault tui)   |   CLI (vault.exe) |
++---------------------------------+----------------------------+-------------------+
+                                  |                            |
+                                  v                            v
++----------------------------------------------------------------------------------+
+|                           Keepr Rust Application Core                            |
+|  +-----------------------+  +-----------------------+  +-----------------------+ |
+|  |     vault-session     |  |      vault-core       |  |     vault-crypto      | |
+|  |  Idle Timeout / State |  | DEVV Format v1 & v2   |  | Argon2id + HKDF-SHA256| |
+|  |  VirtualLock Session  |  | Lifecycle / Models    |  | XChaCha20-Poly1305    | |
+|  |  UnlockBackoff        |  | Safe .env AST Parser  |  | Crockford Recovery    | |
+|  +-----------------------+  +-----------------------+  +-----------------------+ |
+|  +----------------------------------+  +---------------------------------------+ |
+|  |          vault-storage           |  |            vault-platform             | |
+|  | Lock Writer / Atomic Commits     |  | Windows NTFS DACLs / ACL Audit        | |
+|  | Verified Backups & Restore       |  | VirtualLock / Session Lock Monitor    | |
+|  +----------------------------------+  +---------------------------------------+ |
++----------------------------------------------------------------------------------+
+                                           |
+                                           v
++----------------------------------------------------------------------------------+
+|                         Local Encrypted Vault Container                          |
+|                   %APPDATA%\Keepr\vault.devvault  (NTFS ACL)                     |
++----------------------------------------------------------------------------------+
+```
+
+| Crate / App | Responsibility |
+| :--- | :--- |
+| `vault-common` | Shared IDs (`VaultId`, `ProjectId`, `SecretId`), `VaultError`, redacted `SecretString` |
+| `vault-crypto` | `Argon2id`, `HKDF-SHA256`, `XChaCha20-Poly1305`, domain-separated AAD builders, `RecoverySecret`, CSPRNG generators |
+| `vault-core` | `DEVV` binary v1/v2 container parser/serializer, `Lifecycle` state transitions, `Vault`/`Project` models, `EnvParser`, `validate_master_password_strength`, reserved env-key guard |
+| `vault-storage` | Cooperative file lock (`lock_writer`), atomic temp-file + `sync_all` + rename commits (`commit_atomic`), stale `.tmp` cleanup, verified backups/restore |
+| `vault-session` | Exclusive unlocked custody of `SessionKey` (`VirtualLock`-backed DEK), idle expiration, `UnlockBackoff`, filtered process env builder |
+| `vault-platform` | Windows owner-only NTFS DACL creation & audit, `VirtualLock`, capture exclusion (`WDA_EXCLUDEFROMCAPTURE`), OS lock/sleep monitor, Windows Hello CNG/WinRT provider |
+| `vault-tui` | Native Ratatui/Crossterm terminal interface (`vault tui`) |
+| `apps/cli` | `vault.exe` CLI subcommands + interactive shell (`clap` + `zeroize`) |
+| `apps/desktop` | Tauri v2 + React 18 desktop app (`keepr.exe`) with allow-listed IPC commands |
+
+---
+
+## Binary Container Format (`DEVV v2`)
+
+Every `.devvault` file follows a strict authenticated binary layout:
+
+1. **Fixed Binary Envelope (`32 bytes`)**:
+   - `magic` (`4B`): `"DEVV"` (`0x44 0x45 0x56 0x56`)
+   - `format_version` (`2B` LE): `1` (legacy compatibility) or `2` (current)
+   - `header_len` (`4B` LE): Byte size of CBOR metadata (`32 B..=64 KiB` enforced before allocation)
+   - `vault_id` (`16B`): Random UUID v4 bound into all wrapping and payload AADs
+   - `reserved` (`6B`): Must be zero
+
+2. **Authenticated Vault Header (Deterministic CBOR)**:
+   - Schema version, monotonic `generation` counter, timestamps, `KdfParams`, Password Wrapping Slot (`nonce + wrapped DEK + Poly1305 tag`), Recovery Wrapping Slot, optional `WindowsHelloSlot` (`v2+`), `payload_nonce`, and `payload_len`.
+
+3. **Encrypted Payload (`AEAD Ciphertext + 16B Poly1305 Tag`)**:
+   - Exact length checked (`32 + header_len + payload_len + 16`) before decryption.
+   - Format `v2` binds `SHA256(Raw CBOR Header Bytes)` into `AAD_payload,v2`, ensuring even metadata/KDF/slot edits fail Poly1305 verification.
+
+---
+
+## Atomic Writes & Concurrent Writer Safety
+
+Every write across CLI, TUI, and Desktop acquires `.devvault.lock`, re-checks disk state for external writes (`reload_for_edit` / nonce check), writes the full sealed container to a randomized `.devvault.tmp.<nonce>` with owner-only NTFS ACLs, flushes (`sync_all`), and swaps atomically so interrupted power or I/O errors never leave a truncated vault.

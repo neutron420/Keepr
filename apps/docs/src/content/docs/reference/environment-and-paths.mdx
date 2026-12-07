@@ -1,0 +1,50 @@
+---
+title: Environment Variables, Paths & Key Rules
+description: Supported environment overrides, storage locations on Windows, and naming/security validation rules in Keepr.
+---
+
+## Supported Environment Variables
+
+| Variable | Supported By | Purpose |
+| :--- | :--- | :--- |
+| `KEEPR_PATH` | Desktop, TUI, CLI | Overrides the default vault path (`%APPDATA%\Keepr\vault.devvault`) |
+| `KEEPR_PASSWORD` | CLI (`vault`) | Non-interactive password source for scripted runs *(automatically stripped from child processes launched by `vault run` / TUI Runner)* |
+| `DEVVAULT_PATH` | Desktop, CLI | Deprecated fallback for `KEEPR_PATH` (CLI prints a deprecation warning) |
+| `DEVVAULT_PASSWORD` | CLI | Deprecated fallback for `KEEPR_PASSWORD` (also stripped from child processes) |
+
+*(Host credential variables stripped from all `vault run` / TUI spawned children: `KEEPR_PASSWORD`, `DEVVAULT_PASSWORD`, `KEEPR_KEY_FILE`, `DEVVAULT_KEY_FILE`.)*
+
+---
+
+## Windows File Locations
+
+| Path | Contents | Permissions |
+| :--- | :--- | :--- |
+| `%APPDATA%\Keepr\vault.devvault` | Primary encrypted vault container (`DEVV v2`) | Owner + `SYSTEM` only (`D:P(A;;FA;;;OW)(A;;FA;;;SY)`) |
+| `%APPDATA%\Keepr\vault.devvault.lock` | Cooperative writer lock file during atomic saves | Local user directory |
+| `%APPDATA%\Keepr\tui-prefs.json` | Non-sensitive TUI settings (timeout preset, palette, border mode, reduced motion, mouse toggle) | Owner-only JSON file |
+| `%APPDATA%\DevVault\vault.devvault` | Legacy container path read automatically if `%APPDATA%\Keepr\vault.devvault` does not exist | Owner + `SYSTEM` |
+
+---
+
+## Naming & Validation Rules
+
+### Project & Environment Names (`validate_slug`)
+- **Length**: `1` to `64` characters.
+- **Allowed characters**: ASCII letters, digits, hyphens (`-`), and underscores (`_`) - for example `my-web-app`, `staging`, `hello-2`.
+- Default environments created on every new project: `development`, `staging`, `production`.
+
+### Variable Key Names (`validate_env_key`)
+- **Length**: `1` to `128` characters.
+- **Allowed characters**: ASCII letters, digits, and underscores (`_`) - hyphens (`-`) are not allowed in secret variable keys.
+- **Reserved & Blocked Host Keys**:
+  To prevent malicious `.env` imports or misconfigured variables from hijacking Keepr or OS execution during `vault run`, Keepr rejects and filters (case-insensitively):
+  - Any key prefixed with `KEEPR_` or `DEVVAULT_`
+  - `PATH`, `PATHEXT`, `COMSPEC`, `SYSTEMROOT`, `WINDIR`, `PSMODULEPATH`, `SHELL`, `IFS`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES`, `DYLD_LIBRARY_PATH`, `NODE_OPTIONS`, `PYTHONHOME`, `PYTHONPATH`, `RUBYOPT`, `PERL5OPT`, `RUSTC_WRAPPER`, `ENV`, `BASH_ENV`
+
+### Master Password Policy (`validate_master_password_strength`)
+Enforced across CLI setup, TUI setup/rotation, and Desktop setup/password change:
+- Minimum **12 characters** (with at least 8 non-whitespace characters).
+- Minimum **4 distinct non-whitespace characters** (blocks `"aaaaaaaaaaaa"`, `"abababababab"`).
+- Rejects cyclic sequential runs (`"123456789012"`, `"abcdefghijkl"`, `"zyxwvutsrqpo"`).
+- Rejects common weak base words with trailing digits (`Password1234`, `Keepr1234567`, `devvault2026`, `qwerty...`, `letmein...`).

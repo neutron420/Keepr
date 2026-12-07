@@ -1,0 +1,95 @@
+---
+title: Quick Start (Zero to Running)
+description: Walk through setting up Keepr for the first time, saving your recovery code, storing secrets, and running an app without .env files.
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Follow these steps to go from a fresh Keepr installation to launching your project with secrets injected cleanly into RAM.
+
+<Steps>
+
+1. **(Optional) Generate a Dual-Factor Key-File**
+
+   If you want a second cryptographic factor alongside your Master Password, create a 32-byte random key-file first:
+
+   ```powershell
+   vault keygen C:\secrets\keepr-master.key
+   ```
+
+   Keepr writes 32 CSPRNG bytes atomically with owner-only NTFS permissions. Back this key-file up offline on a separate trusted medium - unlocking will require **both** your Master Password and this file.
+
+2. **Initialize Your Encrypted Vault**
+
+   <Tabs>
+   	<TabItem label="CLI">
+   		```powershell
+   		# Standard Master Password vault
+   		vault setup
+
+   		# Or enroll a key-file at creation time
+   		vault --key-file C:\secrets\keepr-master.key setup
+   		```
+   	</TabItem>
+   	<TabItem label="Terminal UI (TUI)">
+   		```powershell
+   		vault tui
+   		```
+   		On first launch, press `Ctrl+G` if you want to generate a key-file, enter and confirm your Master Password (at least 12 characters), and press `Enter`.
+   	</TabItem>
+   	<TabItem label="Desktop App">
+   		Launch `keepr.exe`, optionally pick a key-file path, choose a strong Master Password (`>= 12` characters), and click **Initialize Vault**.
+   	</TabItem>
+   </Tabs>
+
+   <Aside type="caution" title="Save Your Emergency Recovery Code">
+   Keepr prints a `DV1-...` recovery code **once** during setup. Write it down and store it offline. If you forget your Master Password (or misplace a key-file), this CRC-16 verified recovery code is the **only** way to unwrap your vault's Data Encryption Key.
+   </Aside>
+
+3. **Check Vault Health**
+
+   ```powershell
+   vault status
+   ```
+
+   Without unlocking or decrypting any secrets, `vault status` shows container format (`DEVV v2`), generation count, Argon2id parameters, and file size.
+
+4. **Create a Project and Add Variables**
+
+   ```powershell
+   # Create a project (starts with development, staging, and production envs)
+   vault projects create my-api --description "Backend service"
+
+   # Set a secret safely using Keepr's hidden input prompt (recommended)
+   vault set my-api DATABASE_URL
+
+   # Or generate a strong 32-char random token straight into the vault
+   vault generate --project my-api --env development --key JWT_SECRET
+   ```
+
+   <Aside type="tip" title="Valid Key Names">
+   Variable keys accept ASCII letters, digits, and `_` (`1-128` characters), and reserved host execution keys such as `PATH`, `COMSPEC`, `NODE_OPTIONS`, `KEEPR_*`, and `DEVVAULT_*` are blocked for security. Project and environment names also allow hyphens (`-`), for example `my-api` and `hello-2`.
+   </Aside>
+
+5. **Inspect Stored Key Names Safely**
+
+   ```powershell
+   vault list my-api --env development
+   ```
+
+   By default, `vault list` shows variable names, type (`SECRET` or `PLAIN`), category, and masked placeholders (`••••••••`) so secrets stay off your screen unless you explicitly pass `--reveal`.
+
+6. **Run Your App With Injected Secrets**
+
+   ```powershell
+   # Node / Vite / React app (Windows PATHEXT resolves npm.cmd automatically)
+   vault run my-api --env development -- npm run dev
+
+   # Python / Cargo / Go
+   vault run my-api -- python app.py
+   vault run my-api -- cargo run
+   ```
+
+   Keepr prompts cleanly for your Master Password, unlocks the vault for that project/environment, strips Keepr's own host credential env vars, injects your project variables strictly in child process RAM, and discards them the instant your app exits.
+
+</Steps>
