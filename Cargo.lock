@@ -5243,7 +5243,7 @@ dependencies = [
  "clap",
  "rpassword",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "vault-common",
  "vault-core",
  "vault-crypto",
@@ -5260,7 +5260,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "uuid",
  "zeroize",
 ]
@@ -5275,7 +5275,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "uuid",
  "vault-common",
  "vault-crypto",
@@ -5296,7 +5296,7 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "subtle",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "vault-common",
  "zeroize",
 ]
@@ -5321,7 +5321,7 @@ version = "0.1.0"
 dependencies = [
  "sha2 0.10.9",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "vault-common",
  "vault-crypto",
  "windows",
@@ -5334,7 +5334,7 @@ dependencies = [
 name = "vault-session"
 version = "0.1.0"
 dependencies = [
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "vault-common",
  "vault-core",
  "vault-crypto",
@@ -5348,7 +5348,7 @@ version = "0.1.0"
 dependencies = [
  "rand 0.8.8",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "vault-common",
  "vault-core",
  "vault-crypto",
@@ -5364,7 +5364,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "unicode-width",
  "vault-common",
  "vault-core",
