@@ -177,9 +177,7 @@ mod win_impl {
         }
     }
 
-    fn ibuffer_to_vec(
-        buf: &windows::Storage::Streams::IBuffer,
-    ) -> VaultResult<Zeroizing<Vec<u8>>> {
+    fn ibuffer_to_vec(buf: &windows::Storage::Streams::IBuffer) -> VaultResult<Zeroizing<Vec<u8>>> {
         let mut array = windows_core::Array::<u8>::new();
         CryptographicBuffer::CopyToByteArray(buf, &mut array)
             .map_err(|e| map_winrt_error("CryptographicBuffer::CopyToByteArray", e))?;
@@ -279,8 +277,7 @@ mod win_impl {
             if !self.verify_rsa_pkcs1_sha256(&public_key_spki, challenge, &challenge_signature)? {
                 let _ = self.delete_key(credential_name);
                 return Err(VaultError::Platform(
-                    "Enrolled Windows Hello key failed RSA-PKCS1-v1_5 SHA-256 verification"
-                        .into(),
+                    "Enrolled Windows Hello key failed RSA-PKCS1-v1_5 SHA-256 verification".into(),
                 ));
             }
 
@@ -355,7 +352,10 @@ mod win_impl {
                         if (e.code().0 as u32) == 0x80070490 {
                             Ok(())
                         } else {
-                            Err(map_winrt_error("KeyCredentialManager::DeleteAsync::join", e))
+                            Err(map_winrt_error(
+                                "KeyCredentialManager::DeleteAsync::join",
+                                e,
+                            ))
                         }
                     }
                 }
@@ -386,9 +386,7 @@ mod win_impl {
                     &mut decoded_len,
                 )
             }
-            .map_err(|e| {
-                VaultError::Platform(format!("Invalid X.509 SPKI public key: {}", e))
-            })?;
+            .map_err(|e| VaultError::Platform(format!("Invalid X.509 SPKI public key: {}", e)))?;
 
             let _alloc_guard = LocalAllocGuard(decoded_ptr);
             let p_info = decoded_ptr as *const CERT_PUBLIC_KEY_INFO;
@@ -634,7 +632,11 @@ mod tests {
 
         let enrolled = provider.enroll_key("keepr-test", chal, None).unwrap();
         assert!(provider
-            .verify_rsa_pkcs1_sha256(&enrolled.public_key_spki, chal, &enrolled.challenge_signature)
+            .verify_rsa_pkcs1_sha256(
+                &enrolled.public_key_spki,
+                chal,
+                &enrolled.challenge_signature
+            )
             .unwrap());
 
         let sig2 = provider.sign_challenge("keepr-test", chal, None).unwrap();

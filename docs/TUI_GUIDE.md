@@ -40,20 +40,20 @@ All existing non-interactive CLI subcommands (`vault status`, `vault unlock`, `v
 | Global | `Ctrl+R` | Reload & re-verify vault state from disk |
 | Global | `L` | Lock vault immediately and wipe in-memory keys/secrets |
 | Global | `q` / `Ctrl+C` | Lock vault cleanly and exit |
-| Unlock screen | `F2` / `Ctrl+H` | Switch Password/Recovery mode / Toggle secret masking |
+| Unlock screen | `F2` / `Ctrl+H` / `Ctrl+G` | Switch Password/Recovery mode / Peek input / Create 32-byte key-file on Setup |
 | Projects (`2`) | `/` / `n` / `r` / `e` / `d` / `Enter` | Filter / New Project / Rename Project / Add Environment / Delete / Open Secrets |
-| Secrets (`3`) | `/` / `a` / `e` / `r` / `d` | Search metadata / Add / Edit / Reveal (10s TTL) / Delete |
+| Secrets (`3`) | `/` / `a` / `e` / `r` / `d` | Search metadata / Add / Edit / Reveal (10s TTL) / Delete (`Ctrl+G` inside modal generates a 32-char secret) |
 
 ## Screens Overview
 
 1. **Overview (`1`)** - Genuine vault metadata: file path, Vault ID, `DEVV v2` generation, Argon2id parameters, file size, session countdown, project/secret totals, and quick navigation hints.
 2. **Projects (`2`)** - Search, create, select, rename, delete (with confirmation), and add custom environments per project.
-3. **Secrets (`3`)** - Displays variables using fixed-length masks (`••••••••••••`) so secret length cannot be inferred. Metadata search matches key names and categories/tags only (never plaintext values). Pressing `r` temporarily reveals a single variable for 10 seconds without writing anything to the system clipboard, and clears immediately when moving rows, switching views, or locking.
-4. **Run (`4`)** - Parses command arguments safely without invoking shell string expansion, suspends raw/alternate console mode cleanly, injects secrets solely into the child process environment (removing `KEEPR_PASSWORD`, `DEVVAULT_PASSWORD`, `KEEPR_KEY_FILE`), restores the TUI on child exit, and revalidates session freshness.
+3. **Secrets (`3`)** - Displays variables using fixed-length masks (`••••••••••••`) so secret length cannot be inferred. Metadata search matches key names and categories/tags only (never plaintext values). Pressing `r` temporarily reveals a single variable for 10 seconds without writing anything to the system clipboard, and clears immediately when moving rows, switching views, or locking. Pressing `Ctrl+G` inside Add/Edit Variable generates a 32-character CSPRNG secret without exposing it in clipboard or shell history.
+4. **Run (`4`)** - Parses command arguments safely without invoking shell string expansion, resolves Windows `PATHEXT` binaries directly, suspends raw/alternate console mode cleanly, injects secrets solely into the child process environment (removing `KEEPR_PASSWORD`, `DEVVAULT_PASSWORD`, `KEEPR_KEY_FILE`), restores the TUI on child exit, and revalidates session freshness.
 5. **Import (`5`)** - Validates `.env` syntax via Keepr's AST parser (`EnvParser`) and displays key names + conflict flags only (`Overwrite existing` vs `Skip existing`) with explicit confirmation for overwrites.
 6. **Export (`6`)** - Displays an explicit plaintext disk risk warning, writes exports using Windows NTFS owner-only ACLs (`Current User + SYSTEM`), and refuses file overwrites unless explicitly confirmed.
 7. **Backup (`7`)** - Creates verified encrypted `.devvault` backups, inspects backup headers/generations before restoring, performs confirmation-gated restores (automatically locking active session), and supports rotating the vault recovery code.
-8. **Settings (`8`)** - Configures genuine runtime options: session idle timeout (`5m`, `15m`, `30m`, `60m`), Dark Slate / ANSI-16 palette, Unicode / ASCII borders, reduced motion mode, mouse support toggle, and Master Password rotation.
+8. **Settings (`8`)** - Configures genuine runtime options: session idle timeout (`5m`, `15m`, `30m`, `60m`), Dark Slate / ANSI-16 palette, Unicode / ASCII borders, reduced motion mode, mouse support toggle, and Master Password rotation. Non-sensitive UI preferences are saved to `%APPDATA%\Keepr\tui-prefs.json`.
 
 ## Security Architecture & Terminal Caveats
 

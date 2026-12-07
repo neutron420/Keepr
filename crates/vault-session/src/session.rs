@@ -71,7 +71,12 @@ impl SessionManager {
         self.vault_id
     }
 
-    pub fn unlock(&mut self, vault_id: VaultId, dek: DataEncryptionKey, vault: Vault) -> VaultResult<()> {
+    pub fn unlock(
+        &mut self,
+        vault_id: VaultId,
+        dek: DataEncryptionKey,
+        vault: Vault,
+    ) -> VaultResult<()> {
         self.lock();
         self.dek = Some(SessionKey::new(dek)?);
         self.vault_id = Some(vault_id);

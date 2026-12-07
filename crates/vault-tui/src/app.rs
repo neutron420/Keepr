@@ -8,7 +8,6 @@ use crossterm::event::{
     MouseButton, MouseEvent, MouseEventKind,
 };
 use crossterm::execute;
-use vault_session::DEFAULT_IDLE_TIMEOUT;
 use zeroize::Zeroizing;
 
 use crate::action::NotificationLevel;
@@ -19,6 +18,7 @@ use crate::components::secure_input::handle_secure_input_key;
 use crate::components::text_input::handle_plain_text_key;
 use crate::error::{sanitize_vault_error, TuiError};
 use crate::event::{AppEvent, EventBus, WorkerPayload};
+use crate::prefs::PersistedPrefs;
 use crate::render::render_app;
 use crate::router::{ScreenId, NAV_SCREENS};
 use crate::security::parse_command_line;
@@ -49,6 +49,7 @@ pub struct AppController {
     pub service: LocalVaultService,
     worker_tx: Option<mpsc::Sender<AppEvent>>,
     pending_child: Option<PendingChildCommand>,
+    prefs_path: Option<PathBuf>,
 }
 
 impl AppController {
@@ -65,6 +66,43 @@ impl AppController {
             service: srv,
             worker_tx,
             pending_child: None,
+            prefs_path: None,
+        }
+    }
+
+    pub fn with_prefs(
+        mut service: LocalVaultService,
+        key_file_hint: Option<PathBuf>,
+        worker_tx: Option<mpsc::Sender<AppEvent>>,
+        prefs_path: PathBuf,
+    ) -> Self {
+        let loaded = PersistedPrefs::load_or_default(&prefs_path);
+        service.set_idle_timeout_secs(loaded.idle_timeout_secs);
+        let overview = service.overview();
+        let mut state = AppState::new(overview, key_file_hint);
+        state.prefs.color_profile = loaded.color_profile;
+        state.prefs.border_mode = loaded.border_mode;
+        state.prefs.reduced_motion = loaded.reduced_motion;
+        state.prefs.mouse_enabled = loaded.mouse_enabled;
+        Self {
+            state,
+            service,
+            worker_tx,
+            pending_child: None,
+            prefs_path: Some(prefs_path),
+        }
+    }
+
+    fn save_prefs(&self) {
+        if let Some(path) = &self.prefs_path {
+            let snapshot = PersistedPrefs {
+                idle_timeout_secs: self.service.idle_timeout_secs(),
+                color_profile: self.state.prefs.color_profile,
+                border_mode: self.state.prefs.border_mode,
+                reduced_motion: self.state.prefs.reduced_motion,
+                mouse_enabled: self.state.prefs.mouse_enabled,
+            };
+            snapshot.save(path);
         }
     }
 
@@ -587,6 +625,15 @@ impl AppController {
 
         if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('h')) {
             self.state.unlock.mask_input = !self.state.unlock.mask_input;
+            return;
+        }
+
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('g'))
+            && self.state.unlock.mode == AuthMode::SetupNewVault
+            && self.state.unlock.focus == UnlockField::KeyFilePath
+        {
+            self.generate_setup_key_file();
             return;
         }
 
@@ -1336,18 +1383,23 @@ impl AppController {
                         .unwrap_or(900);
                     self.service.set_idle_timeout_secs(next);
                     self.state.overview = self.service.overview();
+                    self.save_prefs();
                 }
                 1 => {
                     self.state.prefs.color_profile = self.state.prefs.color_profile.toggle();
+                    self.save_prefs();
                 }
                 2 => {
                     self.state.prefs.border_mode = self.state.prefs.border_mode.toggle();
+                    self.save_prefs();
                 }
                 3 => {
                     self.state.prefs.reduced_motion = !self.state.prefs.reduced_motion;
+                    self.save_prefs();
                 }
                 4 => {
                     self.state.prefs.mouse_enabled = !self.state.prefs.mouse_enabled;
+                    self.save_prefs();
                 }
                 5 => {
                     self.state.modal = ModalState::PasswordChange(PasswordModalState::default());
@@ -1469,12 +1521,15 @@ impl AppController {
             PaletteCommandId::ReloadFromDisk => self.sync_disk_now(),
             PaletteCommandId::ToggleColorProfile => {
                 self.state.prefs.color_profile = self.state.prefs.color_profile.toggle();
+                self.save_prefs();
             }
             PaletteCommandId::ToggleBorders => {
                 self.state.prefs.border_mode = self.state.prefs.border_mode.toggle();
+                self.save_prefs();
             }
             PaletteCommandId::ToggleReducedMotion => {
                 self.state.prefs.reduced_motion = !self.state.prefs.reduced_motion;
+                self.save_prefs();
             }
             PaletteCommandId::OpenHelp => self.state.modal = ModalState::Help,
             PaletteCommandId::LockVault => self.lock_now(Some("Vault locked cleanly.".into())),
@@ -1608,6 +1663,20 @@ impl AppController {
     fn handle_secret_modal_key(&mut self, sec: &mut SecretModalState, key: KeyEvent) -> bool {
         if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('h')) {
             sec.mask_value = !sec.mask_value;
+            return true;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('g')) {
+            match vault_crypto::generate_secret_string(32) {
+                Ok(generated) => {
+                    sec.value.set_from_secret(&generated);
+                    sec.error = None;
+                    self.state.notify(
+                        NotificationLevel::Success,
+                        "Generated 32-char CSPRNG secret",
+                    );
+                }
+                Err(e) => sec.error = Some(sanitize_vault_error(&e)),
+            }
             return true;
         }
         if key.code == KeyCode::Tab || key.code == KeyCode::BackTab {
@@ -1867,14 +1936,51 @@ impl AppController {
             }
         }
     }
+
+    fn generate_setup_key_file(&mut self) {
+        self.state.unlock.error = None;
+        let typed = self.state.unlock.key_file_input.trim();
+        let target = if typed.is_empty() {
+            self.service
+                .vault_path()
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join("master.key")
+        } else {
+            PathBuf::from(typed)
+        };
+
+        let bytes = vault_crypto::generate_key_file_bytes();
+        match vault_platform::write_private_file_atomic(&target, &*bytes, false) {
+            Ok(()) => {
+                let s = target.display().to_string();
+                self.state.unlock.key_file_cursor = s.chars().count();
+                self.state.unlock.key_file_input = s;
+                self.state.notify(
+                    NotificationLevel::Success,
+                    "Created private 32-byte key-file",
+                );
+            }
+            Err(e) => {
+                self.state.unlock.error = Some(sanitize_vault_error(&e));
+            }
+        }
+    }
 }
 
 /// Starts the full Windows terminal lifecycle and main UI loop.
 pub fn run_app(config: LaunchConfig) -> Result<(), TuiError> {
     let bus = EventBus::start(Duration::from_millis(200));
     let key_file_hint = config.key_file.clone();
-    let service = LocalVaultService::new(config.vault_path, config.key_file, DEFAULT_IDLE_TIMEOUT);
-    let mut controller = AppController::new(service, key_file_hint, Some(bus.sender()));
+    let prefs_path = PersistedPrefs::default_path();
+    let loaded_prefs = PersistedPrefs::load_or_default(&prefs_path);
+    let service = LocalVaultService::new(
+        config.vault_path,
+        config.key_file,
+        Duration::from_secs(loaded_prefs.idle_timeout_secs),
+    );
+    let mut controller =
+        AppController::with_prefs(service, key_file_hint, Some(bus.sender()), prefs_path);
 
     let mut term_session = TerminalSession::enter(controller.state.prefs.mouse_enabled)?;
     let mut last_mouse_pref = controller.state.prefs.mouse_enabled;

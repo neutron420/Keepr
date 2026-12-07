@@ -268,7 +268,9 @@ mod tests {
             .is_some());
 
         let mut mutable = restored;
-        assert!(mutable.rename_project("my-service", "renamed-service", 1005).is_ok());
+        assert!(mutable
+            .rename_project("my-service", "renamed-service", 1005)
+            .is_ok());
         assert!(mutable.get_project_by_name("my-service").is_none());
         let renamed = mutable.get_project_by_name_mut("renamed-service").unwrap();
         assert!(renamed.ensure_environment("qa", 1006).unwrap());

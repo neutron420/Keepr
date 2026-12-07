@@ -6,6 +6,7 @@ pub mod app;
 pub mod components;
 pub mod error;
 pub mod event;
+pub mod prefs;
 pub mod render;
 pub mod router;
 pub mod screens;

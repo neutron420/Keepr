@@ -1,4 +1,6 @@
-use std::path::Path;
+use std::ffi::OsStr;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use vault_common::{VaultError, VaultResult};
 use zeroize::Zeroize;
 
@@ -72,7 +74,7 @@ fn protect_file(file: &std::fs::File) -> VaultResult<()> {
         }
         let mut descriptor = null_mut();
         if ConvertStringSecurityDescriptorToSecurityDescriptorA(
-            b"D:P(A;;FA;;;OW)(A;;FA;;;SY)\0".as_ptr(),
+            c"D:P(A;;FA;;;OW)(A;;FA;;;SY)".as_ptr().cast(),
             SDDL_REVISION_1,
             &mut descriptor,
             null_mut(),
@@ -157,9 +159,11 @@ pub fn bring_window_to_foreground(hwnd_raw: Option<isize>) {
 }
 
 #[cfg(windows)]
-static SESSION_LOCK_CALLBACK: std::sync::Mutex<
-    Option<std::sync::Arc<dyn Fn(SessionLockTrigger) + Send + Sync>>,
-> = std::sync::Mutex::new(None);
+type SessionLockCallback = std::sync::Arc<dyn Fn(SessionLockTrigger) + Send + Sync>;
+
+#[cfg(windows)]
+static SESSION_LOCK_CALLBACK: std::sync::Mutex<Option<SessionLockCallback>> =
+    std::sync::Mutex::new(None);
 
 #[cfg(windows)]
 unsafe extern "system" fn session_monitor_wnd_proc(
@@ -349,6 +353,132 @@ impl Drop for LockedMemoryBuffer {
     }
 }
 
+/// Writes `content` to a file protected with owner-only permissions.
+pub fn write_private_file_atomic(
+    path: &Path,
+    content: &[u8],
+    allow_overwrite: bool,
+) -> VaultResult<()> {
+    if path.exists() && !allow_overwrite {
+        return Err(VaultError::Storage(format!(
+            "Refusing to overwrite existing file {:?}",
+            path
+        )));
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+
+    if path.exists() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let temp_name = format!(".keepr-priv-{}-{}.tmp", std::process::id(), nonce);
+        let temp_path = path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(temp_name);
+        let res = (|| -> VaultResult<()> {
+            let mut f = create_private_file(&temp_path)?;
+            f.write_all(content)?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&temp_path, path)?;
+            Ok(())
+        })();
+        if res.is_err() {
+            let _ = std::fs::remove_file(&temp_path);
+        }
+        return res;
+    }
+
+    let mut f = create_private_file(path)?;
+    f.write_all(content)?;
+    f.sync_all()?;
+    Ok(())
+}
+
+/// Resolves a bare command name against `PATH` and Windows `PATHEXT` without a shell wrapper.
+pub fn resolve_windows_executable(program: &str) -> PathBuf {
+    let path_var = std::env::var_os("PATH");
+    let pathext = std::env::var("PATHEXT").ok();
+    resolve_executable_with(program, path_var.as_deref(), pathext.as_deref())
+}
+
+fn resolve_executable_with(
+    program: &str,
+    path_env: Option<&OsStr>,
+    pathext_env: Option<&str>,
+) -> PathBuf {
+    let direct = Path::new(program);
+    if program.is_empty() {
+        return direct.to_path_buf();
+    }
+
+    let exts = allowed_windows_extensions(pathext_env);
+    let has_separator = program.contains('\\') || program.contains('/');
+    if has_separator {
+        if direct.extension().is_some() || direct.is_file() {
+            return direct.to_path_buf();
+        }
+        for ext in &exts {
+            let candidate = PathBuf::from(format!("{}{}", program, ext));
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+        return direct.to_path_buf();
+    }
+
+    if let Some(paths) = path_env {
+        for dir in std::env::split_paths(paths) {
+            if direct.extension().is_some() {
+                let candidate = dir.join(program);
+                if candidate.is_file() {
+                    return candidate;
+                }
+            } else {
+                for ext in &exts {
+                    let candidate = dir.join(format!("{}{}", program, ext));
+                    if candidate.is_file() {
+                        return candidate;
+                    }
+                }
+            }
+        }
+    }
+
+    direct.to_path_buf()
+}
+
+fn allowed_windows_extensions(pathext_env: Option<&str>) -> Vec<String> {
+    let defaults = [".com", ".exe", ".bat", ".cmd"];
+    let Some(raw) = pathext_env else {
+        return defaults.iter().map(|s| (*s).to_string()).collect();
+    };
+    let mut list: Vec<String> = raw
+        .split(';')
+        .map(str::trim)
+        .filter(|ext| {
+            let lower = ext.to_ascii_lowercase();
+            matches!(lower.as_str(), ".com" | ".exe" | ".bat" | ".cmd")
+        })
+        .map(|ext| ext.to_ascii_lowercase())
+        .collect();
+    for fallback in defaults {
+        if !list
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(fallback))
+        {
+            list.push(fallback.to_string());
+        }
+    }
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,5 +489,33 @@ mod tests {
         let slice = buf.as_slice_mut();
         slice[0] = 42;
         assert_eq!(slice[0], 42);
+    }
+
+    #[test]
+    fn test_resolve_windows_executable_and_private_atomic_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let cmd_path = dir.path().join("mytool.cmd");
+        std::fs::write(&cmd_path, "@echo off\r\n").unwrap();
+
+        let resolved = resolve_executable_with(
+            "mytool",
+            Some(dir.path().as_os_str()),
+            Some(".COM;.EXE;.BAT;.CMD"),
+        );
+        assert_eq!(resolved, cmd_path);
+
+        let missing = resolve_executable_with(
+            "nonexistent_keepr_tool_xyz",
+            Some(dir.path().as_os_str()),
+            Some(".COM;.EXE;.BAT;.CMD"),
+        );
+        assert_eq!(missing, PathBuf::from("nonexistent_keepr_tool_xyz"));
+
+        let priv_file = dir.path().join("nested").join("private.key");
+        write_private_file_atomic(&priv_file, b"first", false).unwrap();
+        assert_eq!(std::fs::read(&priv_file).unwrap(), b"first");
+        assert!(write_private_file_atomic(&priv_file, b"second", false).is_err());
+        write_private_file_atomic(&priv_file, b"second", true).unwrap();
+        assert_eq!(std::fs::read(&priv_file).unwrap(), b"second");
     }
 }

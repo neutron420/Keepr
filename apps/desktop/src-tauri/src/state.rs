@@ -21,7 +21,8 @@ fn nearest_rank(sorted: &[u64], pct: usize) -> u64 {
     if sorted.is_empty() {
         return 0;
     }
-    let idx = ((pct * sorted.len() + 99) / 100)
+    let idx = (pct * sorted.len())
+        .div_ceil(100)
         .saturating_sub(1)
         .min(sorted.len() - 1);
     sorted[idx]
@@ -98,8 +99,12 @@ pub fn resolve_vault_path() -> PathBuf {
     }
 
     let app_data = env::var("APPDATA").unwrap_or_else(|_| ".".into());
-    let keepr_path = PathBuf::from(&app_data).join("Keepr").join("vault.devvault");
-    let legacy_path = PathBuf::from(&app_data).join("DevVault").join("vault.devvault");
+    let keepr_path = PathBuf::from(&app_data)
+        .join("Keepr")
+        .join("vault.devvault");
+    let legacy_path = PathBuf::from(&app_data)
+        .join("DevVault")
+        .join("vault.devvault");
 
     if keepr_path.exists() {
         return keepr_path;

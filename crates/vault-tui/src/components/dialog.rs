@@ -260,6 +260,8 @@ pub fn render_secret_modal(frame: &mut Frame, area: Rect, theme: &Theme, modal: 
     let hint = Line::from(vec![
         Span::styled(" Enter: Save ", theme.key_cap()),
         Span::raw("  "),
+        Span::styled(" Ctrl+G: Gen 32ch ", theme.key_cap()),
+        Span::raw("  "),
         Span::styled(" Ctrl+H: Peek ", theme.key_cap()),
         Span::raw("  "),
         Span::styled(" Tab: Field ", theme.key_cap()),

@@ -21,13 +21,15 @@ Commands:
   verify    Verify the cryptographic integrity of a vault file
   run       Spawn a child command with injected environment variables
   tui       Launch the interactive Keepr terminal user interface (Windows)
+  keygen    Generate a private 32-byte key-file with owner-only NTFS permissions
+  generate  Generate a high-entropy random secret (and optionally store in vault)
 ```
 
 ## 2. Child Process Execution (`vault run`)
 ```bash
 vault run <project> [--env <environment>] -- <command> [args...]
 ```
-- Direct execution without shell wrappers.
+- Direct execution without shell wrappers (resolves Windows `PATHEXT` executables safely).
 - Injects project secrets into child process environment block.
 
 ## 3. Terminal User Interface (`vault tui`)

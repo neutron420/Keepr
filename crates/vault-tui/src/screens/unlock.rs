@@ -170,12 +170,19 @@ pub fn render_unlock_screen(frame: &mut Frame, area: Rect, state: &AppState, the
         } else {
             theme.key_cap()
         };
+        let extra_hint = if state.unlock.mode == AuthMode::SetupNewVault
+            && state.unlock.focus == UnlockField::KeyFilePath
+        {
+            "Ctrl+G: create key-file   Ctrl+H: peek"
+        } else {
+            "Ctrl+H: toggle visibility"
+        };
         frame.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::raw(" "),
                 Span::styled(btn_label, btn_style),
                 Span::raw("   "),
-                Span::styled("Ctrl+H: toggle visibility", theme.muted()),
+                Span::styled(extra_hint, theme.muted()),
             ])),
             action_area,
         );

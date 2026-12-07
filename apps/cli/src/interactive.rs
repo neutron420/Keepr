@@ -54,11 +54,8 @@ impl InteractiveState {
 
     fn sync_from_disk(&mut self) -> VaultResult<()> {
         let mut guard = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        let (_env, _header) = ops::reload_session_from_disk(
-            &self.engine,
-            &mut guard,
-            &mut self.last_payload_nonce,
-        )?;
+        let (_env, _header) =
+            ops::reload_session_from_disk(&self.engine, &mut guard, &mut self.last_payload_nonce)?;
         let vault = guard.vault()?;
         if let Some(ref cur) = self.active_project {
             if vault.get_project_by_name(cur).is_none() {
@@ -560,11 +557,13 @@ fn handle_use_project(state: &mut InteractiveState, args: &[String]) -> VaultRes
 }
 
 fn handle_switch_env(state: &mut InteractiveState, args: &[String]) -> VaultResult<Flow> {
-    let env_name = args
-        .first()
-        .ok_or_else(|| VaultError::Storage("Usage: env <development|staging|production|...>".into()))?;
+    let env_name = args.first().ok_or_else(|| {
+        VaultError::Storage("Usage: env <development|staging|production|...>".into())
+    })?;
     if env_name.trim().is_empty() {
-        return Err(VaultError::Storage("Environment name cannot be empty".into()));
+        return Err(VaultError::Storage(
+            "Environment name cannot be empty".into(),
+        ));
     }
     state.active_env = env_name.clone();
     style::print_ok(&format!("Active environment set to [{}]", state.active_env));
@@ -619,7 +618,9 @@ fn parse_env_and_positional(args: &[String]) -> VaultResult<ParsedCommonArgs> {
 
 fn handle_list(state: &mut InteractiveState, args: &[String]) -> VaultResult<Flow> {
     let parsed = parse_env_and_positional(args)?;
-    let explicit_proj = parsed.project.or_else(|| parsed.positional.first().cloned());
+    let explicit_proj = parsed
+        .project
+        .or_else(|| parsed.positional.first().cloned());
     let project = state.resolve_project(explicit_proj.as_deref())?;
     let env_name = parsed.env.unwrap_or_else(|| state.active_env.clone());
 
@@ -634,7 +635,10 @@ fn handle_get(state: &mut InteractiveState, args: &[String]) -> VaultResult<Flow
     let (explicit_proj, key) = match (parsed.project, parsed.positional.len()) {
         (Some(p), 1) => (Some(p), parsed.positional[0].clone()),
         (None, 1) => (None, parsed.positional[0].clone()),
-        (None, 2) => (Some(parsed.positional[0].clone()), parsed.positional[1].clone()),
+        (None, 2) => (
+            Some(parsed.positional[0].clone()),
+            parsed.positional[1].clone(),
+        ),
         _ => {
             return Err(VaultError::Storage(
                 "Usage: get [project] <KEY> [-e <env>]".into(),
@@ -776,7 +780,10 @@ fn handle_delete_var(state: &mut InteractiveState, args: &[String]) -> VaultResu
     let (explicit_proj, key) = match (parsed.project, parsed.positional.len()) {
         (Some(p), 1) => (Some(p), parsed.positional[0].clone()),
         (None, 1) => (None, parsed.positional[0].clone()),
-        (None, 2) => (Some(parsed.positional[0].clone()), parsed.positional[1].clone()),
+        (None, 2) => (
+            Some(parsed.positional[0].clone()),
+            parsed.positional[1].clone(),
+        ),
         _ => {
             return Err(VaultError::Storage(
                 "Usage: delete [project] <KEY> [-e <env>]".into(),
@@ -832,9 +839,10 @@ fn handle_import(state: &mut InteractiveState, args: &[String]) -> VaultResult<F
 
     let project = state.resolve_project(explicit_proj.as_deref())?;
     let env_name = parsed.env.unwrap_or_else(|| state.active_env.clone());
-    let content = Zeroizing::new(std::fs::read_to_string(&file_path).map_err(|e| {
-        VaultError::Storage(format!("Failed to read file {:?}: {}", file_path, e))
-    })?);
+    let content =
+        Zeroizing::new(std::fs::read_to_string(&file_path).map_err(|e| {
+            VaultError::Storage(format!("Failed to read file {:?}: {}", file_path, e))
+        })?);
 
     let mut guard = state.session.lock().unwrap_or_else(|e| e.into_inner());
     let (created_project, count) = ops::mutate_session_vault(
@@ -888,10 +896,10 @@ fn handle_export(state: &mut InteractiveState, args: &[String]) -> VaultResult<F
             }
             "-o" | "--out" => {
                 i += 1;
-                out_file = Some(PathBuf::from(
-                    args.get(i)
-                        .ok_or_else(|| VaultError::Storage("Missing value for --out".into()))?,
-                ));
+                out_file =
+                    Some(PathBuf::from(args.get(i).ok_or_else(|| {
+                        VaultError::Storage("Missing value for --out".into())
+                    })?));
             }
             other => positional.push(other.to_string()),
         }
@@ -988,7 +996,9 @@ fn handle_run(state: &mut InteractiveState, args: &[String]) -> VaultResult<Flow
 
 fn handle_shell(state: &mut InteractiveState, args: &[String]) -> VaultResult<Flow> {
     let parsed = parse_env_and_positional(args)?;
-    let explicit_proj = parsed.project.or_else(|| parsed.positional.first().cloned());
+    let explicit_proj = parsed
+        .project
+        .or_else(|| parsed.positional.first().cloned());
     let project = state.resolve_project(explicit_proj.as_deref())?;
     let env_name = parsed.env.unwrap_or_else(|| state.active_env.clone());
 
@@ -998,7 +1008,10 @@ fn handle_shell(state: &mut InteractiveState, args: &[String]) -> VaultResult<Fl
     };
 
     let code = ops::spawn_injected_shell(&project, &env_name, vars)?;
-    style::print_ok(&format!("Exited injected shell (code {}). Back in Keepr.", code));
+    style::print_ok(&format!(
+        "Exited injected shell (code {}). Back in Keepr.",
+        code
+    ));
     Ok(Flow::Continue)
 }
 
@@ -1010,33 +1023,63 @@ fn print_interactive_help() {
         style::RESET
     );
     let rows = [
-        ("projects", "List projects (`projects create <name>`, `projects delete <name>`)"),
+        (
+            "projects",
+            "List projects (`projects create <name>`, `projects delete <name>`)",
+        ),
         ("create <name>", "Create a new project and select it"),
-        ("delete-project <name>", "Permanently delete a project (asks confirmation)"),
-        ("use <name|#> [env]", "Select active project by name or index, and optional env"),
-        ("env <name>", "Switch active environment (`development`, `staging`, `production`)"),
-        ("list [-r]", "List variables in active project (`-r` / `--reveal` shows values)"),
+        (
+            "delete-project <name>",
+            "Permanently delete a project (asks confirmation)",
+        ),
+        (
+            "use <name|#> [env]",
+            "Select active project by name or index, and optional env",
+        ),
+        (
+            "env <name>",
+            "Switch active environment (`development`, `staging`, `production`)",
+        ),
+        (
+            "list [-r]",
+            "List variables in active project (`-r` / `--reveal` shows values)",
+        ),
         ("get <KEY>", "Print the value of a single key"),
-        ("set <KEY> [VAL]", "Set a variable (omit VAL to enter hidden input, safe from history)"),
+        (
+            "set <KEY> [VAL]",
+            "Set a variable (omit VAL to enter hidden input, safe from history)",
+        ),
         ("delete <KEY>", "Remove a key from the active project/env"),
         ("import <file>", "Import variables from a .env file"),
-        ("export [--out <file>]", "Export variables as .env (stdout or private file)"),
-        ("shell", "Open a terminal with active project's secrets injected in RAM"),
-        ("run <cmd> [args...]", "Run any command directly with active project's secrets"),
-        ("status", "Show vault details, NTFS ACL lock status, and auto-lock countdown"),
+        (
+            "export [--out <file>]",
+            "Export variables as .env (stdout or private file)",
+        ),
+        (
+            "shell",
+            "Open a terminal with active project's secrets injected in RAM",
+        ),
+        (
+            "run <cmd> [args...]",
+            "Run any command directly with active project's secrets",
+        ),
+        (
+            "status",
+            "Show vault details, NTFS ACL lock status, and auto-lock countdown",
+        ),
         ("backup <dest>", "Create a private encrypted vault backup"),
         ("verify", "Verify container encryption & payload integrity"),
-        ("lock", "Lock session & zeroize DEK immediately without exiting"),
-        ("clear / help / exit", "Clear screen, show this help, or lock & exit cleanly"),
+        (
+            "lock",
+            "Lock session & zeroize DEK immediately without exiting",
+        ),
+        (
+            "clear / help / exit",
+            "Clear screen, show this help, or lock & exit cleanly",
+        ),
     ];
     for (cmd, desc) in rows {
-        println!(
-            "  {}{:<23}{} {}",
-            style::BOLD,
-            cmd,
-            style::RESET,
-            desc
-        );
+        println!("  {}{:<23}{} {}", style::BOLD, cmd, style::RESET, desc);
     }
     println!();
 }
@@ -1104,10 +1147,9 @@ mod tests {
 
     #[test]
     fn parses_quoted_commands_and_windows_paths_cleanly() {
-        let tokens = parse_command_line(
-            r#"import "C:\Users\R.K Singh\project\.env.local" -e staging"#,
-        )
-        .unwrap();
+        let tokens =
+            parse_command_line(r#"import "C:\Users\R.K Singh\project\.env.local" -e staging"#)
+                .unwrap();
         assert_eq!(
             tokens,
             vec![
@@ -1118,8 +1160,7 @@ mod tests {
             ]
         );
 
-        let run_tokens =
-            parse_command_line(r#"run python -c 'print("hello world")'"#).unwrap();
+        let run_tokens = parse_command_line(r#"run python -c 'print("hello world")'"#).unwrap();
         assert_eq!(
             run_tokens,
             vec!["run", "python", "-c", r#"print("hello world")"#]

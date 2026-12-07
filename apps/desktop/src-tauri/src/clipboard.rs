@@ -83,7 +83,9 @@ mod windows {
             let _open = Open::new(owner)?;
             unsafe {
                 let excluded = RegisterClipboardFormatA(
-                    b"ExcludeClipboardContentFromMonitorProcessing\0".as_ptr(),
+                    c"ExcludeClipboardContentFromMonitorProcessing"
+                        .as_ptr()
+                        .cast(),
                 );
                 if excluded == 0 || EmptyClipboard() == 0 {
                     return Err(Error::last_os_error());
@@ -113,7 +115,7 @@ mod windows {
     }
 
     fn marker_format() -> u32 {
-        unsafe { RegisterClipboardFormatA(b"Keepr.PrivateCopyId\0".as_ptr()) }
+        unsafe { RegisterClipboardFormatA(c"Keepr.PrivateCopyId".as_ptr().cast()) }
     }
 
     fn clear(sequence: u32) -> bool {
@@ -159,7 +161,7 @@ mod tests {
         unsafe {
             let hwnd = CreateWindowExA(
                 0,
-                b"STATIC\0".as_ptr(),
+                c"STATIC".as_ptr().cast(),
                 null(),
                 0,
                 0,
@@ -175,7 +177,9 @@ mod tests {
             copy(hwnd, "disposable").unwrap();
             assert_ne!(IsClipboardFormatAvailable(13), 0);
             let flag = RegisterClipboardFormatA(
-                b"ExcludeClipboardContentFromMonitorProcessing\0".as_ptr(),
+                c"ExcludeClipboardContentFromMonitorProcessing"
+                    .as_ptr()
+                    .cast(),
             );
             assert_ne!(IsClipboardFormatAvailable(flag), 0);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(35);

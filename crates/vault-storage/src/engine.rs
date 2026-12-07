@@ -32,9 +32,11 @@ impl StorageEngine {
         let mut options = fs::OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
         let file = options.open(Path::new(&name))?;
-        file.try_lock().map_err(|e| VaultError::Storage(format!(
-            "Could not lock vault for writing; retry after other Keepr operations finish ({e})"
-        )))?;
+        file.try_lock().map_err(|e| {
+            VaultError::Storage(format!(
+                "Could not lock vault for writing; retry after other Keepr operations finish ({e})"
+            ))
+        })?;
         Ok(file)
     }
 

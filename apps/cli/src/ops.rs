@@ -31,7 +31,9 @@ pub fn get_default_vault_path() -> PathBuf {
         return PathBuf::from(path);
     }
     let app_data = env::var("APPDATA").unwrap_or_else(|_| ".".into());
-    let keepr_path = PathBuf::from(&app_data).join("Keepr").join("vault.devvault");
+    let keepr_path = PathBuf::from(&app_data)
+        .join("Keepr")
+        .join("vault.devvault");
     let legacy_path = PathBuf::from(&app_data)
         .join("DevVault")
         .join("vault.devvault");
@@ -381,7 +383,12 @@ pub fn print_projects(vault: &Vault, active_project: Option<&str>) {
     println!();
 }
 
-pub fn print_variables(vault: &Vault, project: &str, env_name: &str, reveal: bool) -> VaultResult<()> {
+pub fn print_variables(
+    vault: &Vault,
+    project: &str,
+    env_name: &str,
+    reveal: bool,
+) -> VaultResult<()> {
     let proj = vault
         .get_project_by_name(project)
         .ok_or_else(|| VaultError::ProjectNotFound(project.to_string()))?;
@@ -485,7 +492,11 @@ pub fn import_env_into_vault(
     Ok((created_project, count))
 }
 
-pub fn export_env_string(vault: &Vault, project: &str, env_name: &str) -> VaultResult<Zeroizing<String>> {
+pub fn export_env_string(
+    vault: &Vault,
+    project: &str,
+    env_name: &str,
+) -> VaultResult<Zeroizing<String>> {
     let proj = vault
         .get_project_by_name(project)
         .ok_or_else(|| VaultError::ProjectNotFound(project.to_string()))?;
@@ -499,21 +510,7 @@ pub fn export_env_string(vault: &Vault, project: &str, env_name: &str) -> VaultR
 }
 
 pub fn write_private_export_file(path: &Path, content: &str) -> VaultResult<()> {
-    if path.exists() {
-        return Err(VaultError::Storage(format!(
-            "Refusing to overwrite existing file {:?}",
-            path
-        )));
-    }
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-    let mut file = vault_platform::create_private_file(path)?;
-    file.write_all(content.as_bytes())?;
-    file.sync_all()?;
-    Ok(())
+    vault_platform::write_private_file_atomic(path, content.as_bytes(), false)
 }
 
 pub fn spawn_injected_command(
@@ -527,7 +524,8 @@ pub fn spawn_injected_command(
     }
 
     let var_count = vars.len();
-    let mut cmd = Command::new(&command[0]);
+    let resolved = vault_platform::resolve_windows_executable(&command[0]);
+    let mut cmd = Command::new(&resolved);
     if command.len() > 1 {
         cmd.args(&command[1..]);
     }

@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -707,43 +706,11 @@ impl LocalVaultService {
 
         let count = vars.len();
         let serialized = Zeroizing::new(EnvParser::serialize(&vars));
-
-        if dest_path.exists() && !allow_overwrite {
-            return Err(VaultError::Storage(
-                "Destination file already exists; confirm overwrite to replace it".into(),
-            ));
-        }
-
-        if let Some(parent) = dest_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-
-        if dest_path.exists() {
-            let temp_name = format!(".keepr-export-{}.tmp", uuid::Uuid::new_v4().simple());
-            let temp_path = dest_path
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join(temp_name);
-            let write_result = (|| -> VaultResult<()> {
-                let mut file = vault_platform::create_private_file(&temp_path)?;
-                file.write_all(serialized.as_bytes())?;
-                file.sync_all()?;
-                drop(file);
-                fs::rename(&temp_path, dest_path)?;
-                Ok(())
-            })();
-            if write_result.is_err() {
-                let _ = fs::remove_file(&temp_path);
-            }
-            write_result?;
-        } else {
-            let mut file = vault_platform::create_private_file(dest_path)?;
-            file.write_all(serialized.as_bytes())?;
-            file.sync_all()?;
-        }
-
+        vault_platform::write_private_file_atomic(
+            dest_path,
+            serialized.as_bytes(),
+            allow_overwrite,
+        )?;
         Ok(count)
     }
 
@@ -887,7 +854,8 @@ pub fn execute_injected_command(
     }
 
     let injected_count = vars.len();
-    let mut cmd = Command::new(&argv[0]);
+    let resolved = vault_platform::resolve_windows_executable(&argv[0]);
+    let mut cmd = Command::new(&resolved);
     if argv.len() > 1 {
         cmd.args(&argv[1..]);
     }

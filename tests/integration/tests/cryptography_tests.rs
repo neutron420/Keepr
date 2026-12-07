@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use vault_core::format::{
-    parse_vault_file, serialize_vault_file, serialize_vault_file_with_version,
-    CURRENT_FORMAT_VERSION, VaultHeader, WrappingSlot,
+    parse_vault_file, serialize_vault_file, serialize_vault_file_with_version, VaultHeader,
+    WrappingSlot, CURRENT_FORMAT_VERSION,
 };
 use vault_core::lifecycle::Lifecycle;
 use vault_core::models::Vault;
@@ -245,13 +245,9 @@ fn test_v1_legacy_vault_upgrade_to_v2_and_windows_hello_preserves_recovery() {
     let vault = Vault::new(vid);
     let payload_bytes = vault.to_payload_bytes().unwrap();
     let p_nonce = vault_crypto::generate_nonce();
-    let p_ct = encrypt_payload_with_nonce(
-        &dek,
-        &p_nonce,
-        &payload_bytes,
-        &payload_aad(&vid, 1, 1, 1),
-    )
-    .unwrap();
+    let p_ct =
+        encrypt_payload_with_nonce(&dek, &p_nonce, &payload_bytes, &payload_aad(&vid, 1, 1, 1))
+            .unwrap();
 
     let mut header = VaultHeader {
         schema_version: 1,
@@ -312,15 +308,10 @@ fn test_v1_legacy_vault_upgrade_to_v2_and_windows_hello_preserves_recovery() {
     let (env_v2, hdr_v2, pay_v2) = parse_vault_file(&v2_bytes).unwrap();
     assert_eq!(env_v2.format_version, 2);
 
-    assert!(Lifecycle::unlock_with_password(
-        &hdr_v2,
-        &env_v2.vault_id,
-        2,
-        password,
-        None,
-        &pay_v2
-    )
-    .is_ok());
+    assert!(
+        Lifecycle::unlock_with_password(&hdr_v2, &env_v2.vault_id, 2, password, None, &pay_v2)
+            .is_ok()
+    );
     assert!(Lifecycle::unlock_with_windows_hello(
         &hdr_v2,
         &env_v2.vault_id,
@@ -349,29 +340,31 @@ fn test_windows_hello_cross_vault_transplantation_and_fail_closed() {
     let (_, vault_a) =
         Lifecycle::unlock_with_password(&hdr_a, &vid_a, 2, "password-vault-a", None, &pay_a)
             .unwrap();
-    let (_, pay_a_wh) = Lifecycle::enroll_windows_hello(
-        &mut hdr_a, &vid_a, &dek_a, &vault_a, &mock_wh, None, 1001,
-    )
-    .unwrap();
+    let (_, pay_a_wh) =
+        Lifecycle::enroll_windows_hello(&mut hdr_a, &vid_a, &dek_a, &vault_a, &mock_wh, None, 1001)
+            .unwrap();
 
     let (vid_b, mut hdr_b, _, _, pay_b) =
         Lifecycle::initialize_vault("password-vault-b", None, 1000).unwrap();
 
     hdr_b.windows_hello_slot = hdr_a.windows_hello_slot.clone();
-    assert!(Lifecycle::unlock_with_windows_hello(
-        &hdr_b, &vid_b, 2, &mock_wh, None, &pay_b
-    )
-    .is_err());
+    assert!(
+        Lifecycle::unlock_with_windows_hello(&hdr_b, &vid_b, 2, &mock_wh, None, &pay_b).is_err()
+    );
 
     mock_wh.set_behavior(MockBehavior::KeyMissing);
-    assert!(Lifecycle::unlock_with_windows_hello(
-        &hdr_a, &vid_a, 2, &mock_wh, None, &pay_a_wh
-    )
-    .is_err());
+    assert!(
+        Lifecycle::unlock_with_windows_hello(&hdr_a, &vid_a, 2, &mock_wh, None, &pay_a_wh).is_err()
+    );
     mock_wh.set_behavior(MockBehavior::Success);
 
     assert!(Lifecycle::unlock_with_password(
-        &hdr_a, &vid_a, 2, "password-vault-a", None, &pay_a_wh
+        &hdr_a,
+        &vid_a,
+        2,
+        "password-vault-a",
+        None,
+        &pay_a_wh
     )
     .is_ok());
 

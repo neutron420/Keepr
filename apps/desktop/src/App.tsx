@@ -1,15 +1,18 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { Suspense, lazy, useState, useEffect, useCallback } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import { VaultStatus, Project, SecretSummary, DashboardMetrics } from "./types";
 import { api, isTauriEnvironment } from "./api";
-import { DashboardShell } from "./components/DashboardShell";
 import AuthForm from "./components/ui/auth-form";
-import OnboardingView from "./components/OnboardingView";
 import { SecretModal } from "./components/SecretModal";
 import { ProjectModal } from "./components/ProjectModal";
 import { EnvImportExportModal } from "./components/EnvImportExportModal";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+
+const OnboardingView = lazy(() => import("./components/OnboardingView"));
+const DashboardShell = lazy(() =>
+  import("./components/DashboardShell").then((mod) => ({ default: mod.DashboardShell }))
+);
 
 type PendingDelete =
   | { kind: "project"; name: string }
@@ -285,10 +288,12 @@ export const App: React.FC = () => {
   if (!status || !status.exists || !status.is_unlocked) {
     if (showOnboarding) {
       return (
-        <OnboardingView
-          vaultExists={Boolean(status?.exists)}
-          onStart={() => setShowOnboarding(false)}
-        />
+        <Suspense fallback={<div className="min-h-screen w-screen bg-background" />}>
+          <OnboardingView
+            vaultExists={Boolean(status?.exists)}
+            onStart={() => setShowOnboarding(false)}
+          />
+        </Suspense>
       );
     }
     return (
@@ -303,7 +308,8 @@ export const App: React.FC = () => {
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-sidebar text-foreground">
-      <DashboardShell
+      <Suspense fallback={<div className="h-screen w-screen bg-sidebar" />}>
+        <DashboardShell
         status={status}
         projects={projects}
         selectedProject={selectedProject}
@@ -338,6 +344,7 @@ export const App: React.FC = () => {
         onRefreshStatus={refreshStatus}
         onLock={handleLock}
       />
+      </Suspense>
 
       <SecretModal
         isOpen={isSecretModalOpen}

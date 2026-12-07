@@ -141,9 +141,7 @@ fn commit_active_vault(
     Ok(())
 }
 
-fn map_hello_availability(
-    avail: HelloAvailability,
-) -> (bool, Option<String>, Option<String>) {
+fn map_hello_availability(avail: HelloAvailability) -> (bool, Option<String>, Option<String>) {
     match avail {
         HelloAvailability::Available { provider_name } => (true, Some(provider_name), None),
         HelloAvailability::Unavailable { reason } => (false, None, Some(reason)),
@@ -382,7 +380,9 @@ pub fn setup_vault(
             .map_err(|e| e.to_string())?;
 
             let mut session = state.session.lock();
-            session.unlock(vid, dek, Vault::new(vid)).map_err(|e| e.to_string())?;
+            session
+                .unlock(vid, dek, Vault::new(vid))
+                .map_err(|e| e.to_string())?;
             if let Err(error) = storage.commit_atomic(&vid, &header, &ciphertext) {
                 session.lock();
                 return Err(error.to_string());
@@ -427,7 +427,9 @@ pub fn unlock_vault(
                     )
                     .map_err(|e| format!("Recovery unlock failed: {}", e))?;
 
-                    session.unlock(env.vault_id, dek, vault).map_err(|e| e.to_string())?;
+                    session
+                        .unlock(env.vault_id, dek, vault)
+                        .map_err(|e| e.to_string())?;
                     *state.last_payload_nonce.lock() = Some(header.payload_nonce);
                     return Ok(());
                 }
@@ -448,7 +450,9 @@ pub fn unlock_vault(
             )
             .map_err(|_| "Invalid password or credentials".to_string())?;
 
-            session.unlock(env.vault_id, dek, vault).map_err(|e| e.to_string())?;
+            session
+                .unlock(env.vault_id, dek, vault)
+                .map_err(|e| e.to_string())?;
             *state.last_payload_nonce.lock() = Some(header.payload_nonce);
             Ok(())
         })();
@@ -503,7 +507,9 @@ pub async fn unlock_with_windows_hello(
         .map_err(|e| e.to_string())?;
 
         let mut session = state.session.lock();
-        session.unlock(vault_id, dek, vault).map_err(|e| e.to_string())?;
+        session
+            .unlock(vault_id, dek, vault)
+            .map_err(|e| e.to_string())?;
         *state.last_payload_nonce.lock() = Some(loaded_nonce);
         Ok(())
     })
@@ -578,7 +584,8 @@ pub async fn enable_windows_hello(
         let storage = state.storage.lock();
         let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
-        let (env, mut latest_header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
+        let (env, mut latest_header) =
+            reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
         if !session.is_unlocked() {
             return Err("Session locked before Windows Hello enrollment could finish".into());
         }
@@ -627,7 +634,8 @@ pub async fn disable_windows_hello(state: State<'_, AppState>) -> Result<(), Str
         let storage = state.storage.lock();
         let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
-        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
+        let (env, mut header) =
+            reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let dek = session.dek().map_err(|e| e.to_string())?.clone();
         let vault = session.vault().map_err(|e| e.to_string())?.clone();
@@ -714,7 +722,8 @@ pub fn create_project(
         let storage = state.storage.lock();
         let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
-        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
+        let (env, mut header) =
+            reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let now = now_epoch_secs();
         let project = Project::new(&name, description, now).map_err(|e| e.to_string())?;
@@ -742,7 +751,8 @@ pub fn delete_project(state: State<'_, AppState>, project_name: String) -> Resul
         let storage = state.storage.lock();
         let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
-        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
+        let (env, mut header) =
+            reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let now = now_epoch_secs();
         {
@@ -776,9 +786,7 @@ pub fn get_secrets(
                 .get_project_by_name(&project_name)
                 .ok_or_else(|| format!("Project '{}' not found", project_name))?;
 
-            let vars = project
-                .get_environment_variables(&env_name)
-                .unwrap_or(&[]);
+            let vars = project.get_environment_variables(&env_name).unwrap_or(&[]);
 
             let summaries: Vec<SecretSummaryDto> = vars
                 .iter()
@@ -820,9 +828,7 @@ pub fn reveal_secret(
                 .get_project_by_name(&project_name)
                 .ok_or_else(|| format!("Project '{}' not found", project_name))?;
 
-            let vars = project
-                .get_environment_variables(&env_name)
-                .unwrap_or(&[]);
+            let vars = project.get_environment_variables(&env_name).unwrap_or(&[]);
 
             let v = vars
                 .iter()
@@ -851,7 +857,8 @@ pub fn set_secret(
             let storage = state.storage.lock();
             let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
             let mut session = state.session.lock();
-            let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
+            let (env, mut header) =
+                reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
             let secret_val = SecretString::from(std::mem::take(&mut value));
             let now = now_epoch_secs();
@@ -894,7 +901,8 @@ pub fn delete_secret(
         let storage = state.storage.lock();
         let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
         let mut session = state.session.lock();
-        let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
+        let (env, mut header) =
+            reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
         let now = now_epoch_secs();
         {
@@ -932,7 +940,8 @@ pub fn import_env(
             let storage = state.storage.lock();
             let _writer = storage.lock_writer().map_err(|e| e.to_string())?;
             let mut session = state.session.lock();
-            let (env, mut header) = reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
+            let (env, mut header) =
+                reload_for_edit(&storage, &mut session).map_err(|e| e.to_string())?;
 
             let parsed_vars = EnvParser::parse(&content).map_err(|e| e.to_string())?;
             let count = parsed_vars.len();
@@ -984,9 +993,7 @@ pub fn export_env(
                 .get_project_by_name(&project_name)
                 .ok_or_else(|| format!("Project '{}' not found", project_name))?;
 
-            let vars = project
-                .get_environment_variables(&env_name)
-                .unwrap_or(&[]);
+            let vars = project.get_environment_variables(&env_name).unwrap_or(&[]);
 
             let list: Vec<(String, SecretString)> = vars
                 .iter()
@@ -1092,7 +1099,10 @@ pub fn create_backup(
     let dest = match backup_path {
         Some(p) => std::path::PathBuf::from(p),
         None => {
-            let parent = storage.vault_path().parent().unwrap_or_else(|| Path::new("."));
+            let parent = storage
+                .vault_path()
+                .parent()
+                .unwrap_or_else(|| Path::new("."));
             let now = now_epoch_secs();
             parent.join(format!("vault.devvault.{}.bak", now))
         }
@@ -1127,9 +1137,12 @@ pub async fn reset_vault(app: AppHandle, state: State<'_, AppState>) -> Result<(
         if storage.exists() {
             let vault_path = storage.vault_path();
             let parent = vault_path.parent().unwrap_or_else(|| Path::new("."));
-            let backup_path =
-                parent.join(format!("vault.devvault.{}.reset.bak", vault_common::VaultId::new_v4()));
-            storage.backup_and_remove(&backup_path)
+            let backup_path = parent.join(format!(
+                "vault.devvault.{}.reset.bak",
+                vault_common::VaultId::new_v4()
+            ));
+            storage
+                .backup_and_remove(&backup_path)
                 .map_err(|e| format!("Could not complete vault reset: {}", e))?;
         }
         cred
@@ -1188,7 +1201,11 @@ pub fn verify_integrity(state: State<'_, AppState>) -> Result<IntegrityReportDto
                 valid_magic: true,
                 valid_envelope: true,
                 valid_header_cbor: true,
-                valid_header_hash: if env.format_version >= 2 { valid_payload } else { None },
+                valid_header_hash: if env.format_version >= 2 {
+                    valid_payload
+                } else {
+                    None
+                },
                 valid_payload_auth: valid_payload,
                 error_message: None,
             })
@@ -1339,20 +1356,30 @@ mod tests {
             let _writer = other.lock_writer().unwrap();
             assert!(storage.lock_writer().is_err());
             let mut current = Vault::new(id);
-            current.add_project(Project::new("cli", None, 2).unwrap()).unwrap();
+            current
+                .add_project(Project::new("cli", None, 2).unwrap())
+                .unwrap();
             commit_active_vault(&other, &id, &mut header, &dek, &current, 2).unwrap();
         }
         {
             let _writer = storage.lock_writer().unwrap();
             let (_, mut header) = reload_for_edit(&storage, &mut session).unwrap();
             let current = session.vault_mut().unwrap();
-            current.add_project(Project::new("desktop", None, 3).unwrap()).unwrap();
+            current
+                .add_project(Project::new("desktop", None, 3).unwrap())
+                .unwrap();
             commit_active_vault(&storage, &id, &mut header, &dek, current, 3).unwrap();
         }
         let (env, header, payload) = storage.load().unwrap();
         let (_, reopened) = Lifecycle::unlock_with_password(
-            &header, &id, env.format_version, "disposable-test", None, &payload,
-        ).unwrap();
+            &header,
+            &id,
+            env.format_version,
+            "disposable-test",
+            None,
+            &payload,
+        )
+        .unwrap();
         assert!(reopened.get_project_by_name("cli").is_some());
         assert!(reopened.get_project_by_name("desktop").is_some());
     }

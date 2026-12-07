@@ -580,3 +580,70 @@ fn idle_countdown_decrements_across_ticks_without_resetting() {
         after_wait
     );
 }
+
+#[test]
+fn generators_and_persisted_tui_preferences_roundtrip() {
+    let tmp = tempdir().unwrap();
+    let vault_path = tmp.path().join("gen.devvault");
+    let prefs_path = tmp.path().join("tui-prefs.json");
+    let key_file_path = tmp.path().join("generated.key");
+
+    // 1. Setup vault with Ctrl+G generated private key-file inside Unlock key-file field
+    let service = LocalVaultService::new(vault_path.clone(), None, Duration::from_secs(900));
+    let mut ctrlr = AppController::with_prefs(service, None, None, prefs_path.clone());
+    type_text(&mut ctrlr, "MasterGenPass!123");
+    ctrlr.handle_key(key(KeyCode::Enter)); // ConfirmPassword
+    type_text(&mut ctrlr, "MasterGenPass!123");
+    ctrlr.handle_key(key(KeyCode::Tab)); // KeyFilePath
+    type_text(&mut ctrlr, &key_file_path.display().to_string());
+    ctrlr.handle_key(ctrl('g')); // Generates 32-byte key-file cleanly!
+    assert!(key_file_path.exists());
+    assert_eq!(fs::read(&key_file_path).unwrap().len(), 32);
+
+    ctrlr.handle_key(key(KeyCode::Enter)); // Setup vault
+    ctrlr.handle_key(key(KeyCode::Enter)); // Acknowledge recovery code -> Overview
+    assert!(ctrlr.state.overview.unlocked);
+
+    // 2. Create project and generate a 32-char secret via Ctrl+G inside Add Variable modal
+    ctrlr.service.create_project("gen-app", None).unwrap();
+    ctrlr.state.active_project = Some("gen-app".into());
+    ctrlr.refresh_workspace_snapshot();
+    ctrlr.state.navigate(ScreenId::Secrets);
+    ctrlr.handle_key(key(KeyCode::Char('a')));
+    type_text(&mut ctrlr, "JWT_SIGNING_KEY");
+    ctrlr.handle_key(key(KeyCode::Tab));
+    ctrlr.handle_key(ctrl('g'));
+    ctrlr.handle_key(key(KeyCode::Enter));
+
+    let revealed = ctrlr
+        .service
+        .reveal_secret_value(
+            "gen-app",
+            "development",
+            "JWT_SIGNING_KEY",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+    assert_eq!(revealed.value.expose_secret().len(), 32);
+
+    // 3. Toggle appearance & idle timeout in Settings, then confirm next AppController restores them
+    ctrlr.state.navigate(ScreenId::Settings);
+    ctrlr.handle_key(key(KeyCode::Enter)); // Idle timeout 15m -> 30m (1800s)
+    ctrlr.handle_key(key(KeyCode::Down));
+    ctrlr.handle_key(key(KeyCode::Enter)); // TrueColor -> Ansi16
+    ctrlr.handle_key(key(KeyCode::Down));
+    ctrlr.handle_key(key(KeyCode::Enter)); // Unicode -> Ascii
+
+    let service2 = LocalVaultService::new(vault_path, None, Duration::from_secs(900));
+    let mut ctrlr2 = AppController::with_prefs(service2, Some(key_file_path), None, prefs_path);
+    assert_eq!(ctrlr2.service.idle_timeout_secs(), 1800);
+    assert_eq!(ctrlr2.state.prefs.color_profile, ColorProfile::Ansi16);
+    assert_eq!(ctrlr2.state.prefs.border_mode, BorderMode::Ascii);
+    // Security invariant: persisted prefs never contain vault secrets or passwords
+    let saved_json = fs::read_to_string(tmp.path().join("tui-prefs.json")).unwrap();
+    assert!(!saved_json.contains("MasterGenPass"));
+    assert!(!saved_json.contains("JWT_SIGNING_KEY"));
+    assert!(!saved_json.contains(revealed.value.expose_secret()));
+    drop(revealed);
+    ctrlr2.lock_now(None);
+}

@@ -11,7 +11,10 @@
 - Clap CLI, named pipe IPC protocol, child process environment injection.
 
 ## Phase 3: Tauri Desktop Application & React UI
-- Hardened desktop shell, strictly allow-listed commands, professional developer dashboard.
+- Hardened desktop shell, strictly allow-listed commands, professional developer dashboard, lazy-split frontend chunks.
 
-## Phase 4: Pro Features & Offline Licensing
-- Ed25519 offline license verification.
+## Phase 4: Native Windows TUI, CI/CD & Tooling
+- Native Ratatui/Crossterm terminal interface (`vault tui`), CSPRNG secret/key-file generators, Windows `PATHEXT` child lookup, persistent non-sensitive TUI settings, `SHA256SUMS.txt` release artifacts, and Dependabot.
+
+## Phase 5: Future Platform Expansion & Distribution
+- Cross-platform keychain/POSIX adapters, Authenticode signing, and package manager manifests.

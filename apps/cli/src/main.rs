@@ -16,9 +16,18 @@ pub const BRAND: &str = "Keepr";
 
 #[derive(Args, Debug, Clone)]
 struct ProjectArg {
-    #[arg(value_name = "PROJECT", required_unless_present = "project_flag", help = "Project name")]
+    #[arg(
+        value_name = "PROJECT",
+        required_unless_present = "project_flag",
+        help = "Project name"
+    )]
     project_pos: Option<String>,
-    #[arg(long = "project", value_name = "NAME", conflicts_with = "project_pos", help = "Project name (explicit flag alternative to positional <PROJECT>)")]
+    #[arg(
+        long = "project",
+        value_name = "NAME",
+        conflicts_with = "project_pos",
+        help = "Project name (explicit flag alternative to positional <PROJECT>)"
+    )]
     project_flag: Option<String>,
 }
 
@@ -44,10 +53,21 @@ impl ProjectArg {
     after_help = "\x1b[2mTip: Type `vault` by itself to launch the interactive CLI workspace.\nVault path: %APPDATA%\\Keepr\\vault.devvault  (override with --vault-file or $KEEPR_PATH)\x1b[0m"
 )]
 struct Cli {
-    #[arg(short, long, global = true, env = "KEEPR_PATH", help = "Path to vault file (overrides default and $KEEPR_PATH)")]
+    #[arg(
+        short,
+        long,
+        global = true,
+        env = "KEEPR_PATH",
+        help = "Path to vault file (overrides default and $KEEPR_PATH)"
+    )]
     vault_file: Option<PathBuf>,
 
-    #[arg(short = 'k', long, global = true, help = "Optional key-file when launching interactive mode directly")]
+    #[arg(
+        short = 'k',
+        long,
+        global = true,
+        help = "Optional key-file when launching interactive mode directly"
+    )]
     key_file: Option<PathBuf>,
 
     #[command(subcommand)]
@@ -83,9 +103,16 @@ enum ProjectSubcommand {
 enum Commands {
     #[command(aliases = ["unlock", "interactive"], about = "Open the interactive Keepr CLI session")]
     Shell {
-        #[arg(help = "Optional project to pre-inject into a child terminal directly (`vault shell <project>`)")]
+        #[arg(
+            help = "Optional project to pre-inject into a child terminal directly (`vault shell <project>`)"
+        )]
         project: Option<String>,
-        #[arg(short, long, default_value = "development", help = "Environment name when opening an injected shell directly")]
+        #[arg(
+            short,
+            long,
+            default_value = "development",
+            help = "Environment name when opening an injected shell directly"
+        )]
         env: String,
         #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
@@ -115,17 +142,30 @@ enum Commands {
     List {
         #[command(flatten)]
         project: ProjectArg,
-        #[arg(short, long, default_value = "development", help = "Environment name (development, staging, production)")]
+        #[arg(
+            short,
+            long,
+            default_value = "development",
+            help = "Environment name (development, staging, production)"
+        )]
         env: String,
         #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        #[arg(long, default_value_t = false, help = "Reveal secret values instead of masking them")]
+        #[arg(
+            long,
+            default_value_t = false,
+            help = "Reveal secret values instead of masking them"
+        )]
         reveal: bool,
     },
 
     #[command(about = "Retrieve a single secret value (outputs raw value for piping)")]
     Get {
-        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
+        #[arg(
+            long = "project",
+            value_name = "NAME",
+            help = "Project name when not passed positionally"
+        )]
         project_flag: Option<String>,
         #[arg(required = true, num_args = 1..=2, value_name = "PROJECT KEY", help = "`<PROJECT> <KEY>` (or `<KEY>` when `--project` is passed)")]
         args: Vec<String>,
@@ -137,13 +177,21 @@ enum Commands {
 
     #[command(about = "Set or update a variable (omit <VALUE> for hidden input prompt)")]
     Set {
-        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
+        #[arg(
+            long = "project",
+            value_name = "NAME",
+            help = "Project name when not passed positionally"
+        )]
         project_flag: Option<String>,
         #[arg(required = true, num_args = 1..=3, value_name = "PROJECT KEY VALUE", help = "`<PROJECT> <KEY> [VALUE]` (or `<KEY> [VALUE]` with `--project`)")]
         args: Vec<String>,
         #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        #[arg(long, default_value_t = false, help = "Store as non-secret configuration instead of masked secret")]
+        #[arg(
+            long,
+            default_value_t = false,
+            help = "Store as non-secret configuration instead of masked secret"
+        )]
         plain: bool,
         #[arg(short, long, help = "Optional variable category label")]
         category: Option<String>,
@@ -153,7 +201,11 @@ enum Commands {
 
     #[command(about = "Delete a variable from a project environment")]
     Delete {
-        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
+        #[arg(
+            long = "project",
+            value_name = "NAME",
+            help = "Project name when not passed positionally"
+        )]
         project_flag: Option<String>,
         #[arg(required = true, num_args = 1..=2, value_name = "PROJECT KEY", help = "`<PROJECT> <KEY>` (or `<KEY>` when `--project` is passed)")]
         args: Vec<String>,
@@ -165,7 +217,11 @@ enum Commands {
 
     #[command(about = "Import a .env file into a project")]
     Import {
-        #[arg(long = "project", value_name = "NAME", help = "Project name when not passed positionally")]
+        #[arg(
+            long = "project",
+            value_name = "NAME",
+            help = "Project name when not passed positionally"
+        )]
         project_flag: Option<String>,
         #[arg(required = true, num_args = 1..=2, value_name = "PROJECT FILE", help = "`<PROJECT> <FILE>` (or `<FILE>` when `--project` is passed)")]
         args: Vec<String>,
@@ -181,7 +237,11 @@ enum Commands {
         project: ProjectArg,
         #[arg(short, long, default_value = "development", help = "Environment name")]
         env: String,
-        #[arg(short, long, help = "Write privately with owner-only ACL instead of stdout")]
+        #[arg(
+            short,
+            long,
+            help = "Write privately with owner-only ACL instead of stdout"
+        )]
         out: Option<PathBuf>,
         #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
@@ -195,7 +255,11 @@ enum Commands {
 
     #[command(about = "Verify the cryptographic integrity of the vault file")]
     Verify {
-        #[arg(long, conflicts_with = "key_file", help = "Inspect the file format without unlocking the vault")]
+        #[arg(
+            long,
+            conflicts_with = "key_file",
+            help = "Inspect the file format without unlocking the vault"
+        )]
         structure_only: bool,
     },
 
@@ -207,12 +271,73 @@ enum Commands {
         env: String,
         #[arg(short, long, help = "Master password (prompted securely if omitted)")]
         password: Option<String>,
-        #[arg(last = true, required = true, help = "Command and arguments to execute")]
+        #[arg(
+            last = true,
+            required = true,
+            help = "Command and arguments to execute"
+        )]
         command: Vec<String>,
     },
 
     #[command(about = "Launch the interactive Keepr terminal interface (Windows)")]
     Tui,
+
+    #[command(about = "Generate a private 32-byte key-file for dual-factor vault encryption")]
+    Keygen {
+        #[arg(
+            value_name = "PATH",
+            help = "Destination path for the generated key-file"
+        )]
+        out: PathBuf,
+        #[arg(long, help = "Overwrite an existing key-file")]
+        force: bool,
+    },
+
+    #[command(
+        about = "Generate a high-entropy random secret and optionally store it in the vault"
+    )]
+    Generate {
+        #[arg(
+            long,
+            default_value_t = 32,
+            value_name = "LEN",
+            help = "Secret length (16-128)"
+        )]
+        length: usize,
+        #[arg(
+            long,
+            value_name = "NAME",
+            requires = "key",
+            help = "Project name when saving generated secret"
+        )]
+        project: Option<String>,
+        #[arg(
+            short,
+            long,
+            default_value = "development",
+            help = "Environment name when saving"
+        )]
+        env: String,
+        #[arg(
+            long,
+            value_name = "KEY",
+            requires = "project",
+            help = "Variable key name when saving"
+        )]
+        key: Option<String>,
+        #[arg(long, help = "Store as non-secret variable when saving")]
+        plain: bool,
+        #[arg(short, long, help = "Optional category tag when saving")]
+        category: Option<String>,
+        #[arg(short, long, help = "Master password (prompted securely if omitted)")]
+        password: Option<String>,
+        #[arg(
+            short,
+            long,
+            help = "Print only the generated token when not storing to vault"
+        )]
+        quiet: bool,
+    },
 }
 
 fn resolve_project_and_tail(
@@ -624,9 +749,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     );
                     style::print_field("Encrypted payload", &style::format_bytes(payload.len()));
                     if structure_only {
-                        style::print_ok(
-                            "File structure valid. Payload authentication skipped.",
-                        );
+                        style::print_ok("File structure valid. Payload authentication skipped.");
                     } else {
                         let key = ops::read_key_file(key_file.as_deref())?;
                         let pwd = ops::prompt_password();
@@ -674,6 +797,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 key_file,
             })?;
         }
+
+        Commands::Keygen { out, force } => {
+            let bytes = vault_crypto::generate_key_file_bytes();
+            vault_platform::write_private_file_atomic(&out, &*bytes, force)?;
+            style::print_ok(&format!(
+                "Generated 32-byte key-file at {:?} with owner-only NTFS ACL",
+                out
+            ));
+            println!(
+                "  {}Use with: vault --key-file {:?} setup  |  vault --key-file {:?} tui{}\n",
+                style::DIM,
+                out,
+                out,
+                style::RESET
+            );
+        }
+
+        Commands::Generate {
+            length,
+            project,
+            env,
+            key,
+            plain,
+            category,
+            password,
+            quiet,
+        } => {
+            let generated = vault_crypto::generate_secret_string(length)?;
+            match (project, key) {
+                (Some(proj), Some(k)) => {
+                    let _writer = engine.lock_writer()?;
+                    let (v_env, mut header, dek, mut vault) =
+                        ops::unlock_vault(&engine, password, key_file.as_deref())?;
+                    let now = ops::now_epoch_secs();
+                    let created_project = ops::upsert_variable_with_category(
+                        &mut vault,
+                        &proj,
+                        &env,
+                        &k,
+                        generated,
+                        (!plain, category),
+                        now,
+                    )?;
+                    let p_ciphertext = vault_core::lifecycle::Lifecycle::seal_payload_v2(
+                        &mut header,
+                        &v_env.vault_id,
+                        &dek,
+                        &vault,
+                        now,
+                    )?;
+                    engine.commit_atomic(&v_env.vault_id, &header, &p_ciphertext)?;
+                    if created_project {
+                        style::print_ok(&format!("Created project '{}'", proj));
+                    }
+                    style::print_ok(&format!(
+                        "Generated and stored {} in {}{}{} [{}] ({} chars)",
+                        k,
+                        style::MAGENTA,
+                        proj,
+                        style::RESET,
+                        env,
+                        length
+                    ));
+                }
+                _ => {
+                    if quiet {
+                        println!("{}", generated.expose_secret());
+                    } else {
+                        println!("\n{}\n", generated.expose_secret());
+                    }
+                }
+            }
+        }
     }
 
     Ok(())
@@ -696,9 +892,7 @@ mod tests {
         let injected_shell =
             Cli::try_parse_from(["vault", "shell", "keepr-api", "-e", "staging"]).unwrap();
         match injected_shell.command {
-            Some(Commands::Shell {
-                project, env, ..
-            }) => {
+            Some(Commands::Shell { project, env, .. }) => {
                 assert_eq!(project.as_deref(), Some("keepr-api"));
                 assert_eq!(env, "staging");
             }
@@ -760,6 +954,27 @@ mod tests {
             Cli::try_parse_from(["vault", "tui"]).unwrap().command,
             Some(Commands::Tui)
         ));
+        assert!(matches!(
+            Cli::try_parse_from(["vault", "keygen", "master.key"])
+                .unwrap()
+                .command,
+            Some(Commands::Keygen { force: false, .. })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["vault", "generate", "--length", "48"])
+                .unwrap()
+                .command,
+            Some(Commands::Generate { length: 48, .. })
+        ));
+        assert!(Cli::try_parse_from([
+            "vault",
+            "generate",
+            "--project",
+            "api",
+            "--key",
+            "JWT_SECRET",
+        ])
+        .is_ok());
     }
 
     #[test]
