@@ -1,0 +1,341 @@
+.band {
+  background: var(--v2-agent-vault-bg);
+  color: white;
+  padding: 158px 0 132px;
+  position: relative;
+  isolation: isolate;
+}
+.band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--cipher-grain);
+  mix-blend-mode: screen;
+  z-index: -1;
+  opacity: 0.045;
+}
+.band > div {
+  width:var(--wide);
+  margin: auto;
+}
+.heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 26px;
+}
+.heading h2 {
+  font-size: clamp(26px, 2.8vw, 36px);
+  line-height: 1.12;
+  letter-spacing: -0.027em;
+  font-weight: 400;
+}
+.heading span {
+  color: #bcbcc6;
+}
+.heading a {
+  flex-shrink: 0;
+}
+.diagram {
+  margin: 151px 0 112px;
+  position: relative;
+  height: 266px;
+  font: 13px var(--v2-font-mono);
+}
+.diagram > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.chat {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32%;
+  height: 242px;
+  border: 1px solid #4a4a53;
+  background: #101114;
+  font: 14px/1.42 var(--v2-font-sans);
+}
+.chat > div {
+  display: flex;
+  align-items: flex-start;
+  padding: 0 15px;
+  gap: 10px;
+  margin-top: 16px;
+}
+.chat > div:first-child {
+  margin: 0;
+  height: 40px;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid #303138;
+  font-size: 13px;
+  color: #d4d4d8;
+}
+.chat img,
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  flex: none;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(120deg, #c9d6db, #69767f);
+  color: black;
+  font-weight: 600;
+  font-size: 13px;
+}
+.appTag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 5px;
+  background: #27272e;
+  color: #d4d4d8;
+  font: 500 10px/1.3 var(--v2-font-mono);
+  vertical-align: middle;
+}
+.chat small {
+  color: #9ca3af;
+  margin-left: 5px;
+  font-size: 11px;
+}
+.chat mark {
+  color: #010101;
+  background: #f6fc54;
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.diagram > span,
+.targets a {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  height: 33px;
+}
+.process,
+.runner,
+.targets a {
+  background: #f4f4f5;
+  color: #101010;
+  border: 1px solid #52525b;
+  font-weight: 500;
+}
+.process {
+  top: 0;
+  left: 37.5%;
+  width: 14.5%;
+}
+.runner {
+  top: 0;
+  background:#f6fc54;
+  left: 67.08%;
+  transform: translateX(-50%);
+  padding: 0 12px;
+}
+.vault {
+  top: 148px;
+  left: 67.08%;
+  transform: translateX(-50%);
+  color: #010101;
+  background: #f6fc54;
+  font-weight: 600;
+  padding: 0 14px;
+}
+.policy,
+.inject,
+.granted {
+  font-size: 11px;
+  font-weight: 500;
+  color: #e4e4e7;
+}
+.policy,
+.inject {
+  transform: translateX(-50%);
+  top: 46px;
+  white-space: nowrap;
+}
+.policy {
+  left: 58%;
+}
+.inject {
+  left: 73.67%;
+}
+.granted {
+  top: 0;
+  left: calc(81.67% - 7px);
+  white-space: nowrap;
+}
+.policy::before,
+.inject::before,
+.granted::before {
+  content: "✓";
+  display: grid;
+  place-content: center;
+  background: #f6fc54;
+  color: black;
+  width: 14px;
+  height: 14px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.policy::before,
+.inject::before {
+  position: absolute;
+  top: -37px;
+}
+.targets {
+  position: absolute;
+  top: 74px;
+  right: 0;
+  width: 11%;
+  display: grid;
+  gap: 28px;
+}
+.targets a {
+  position: relative;
+  opacity:.48;
+  transition:opacity .2s,transform .16s, border-color .16s;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.targets a img {
+  filter: brightness(0);
+  flex: none;
+}
+.targets:not(:hover):not(:focus-within) a:first-child, .targets a:hover,
+.targets a:focus-visible {
+  opacity:1;
+  transform: translateX(2px);
+  border-color: #f6fc54;
+}
+.pulse {
+  filter: drop-shadow(0 0 3px #f6fc54);
+}
+.features {
+  display: grid;
+  gap: 48px;
+  grid-template-columns: repeat(3, 1fr);
+
+}
+.features h3 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 17px;
+  font-weight: 500;
+}
+.features p {
+  margin-top: 10px;
+  color: #bcbcc6;
+  font-size: 14px;
+  line-height: 1.5;
+}
+@media (max-width: 1140px) {
+  .diagram,
+  .policy,
+  .inject,
+  .granted {
+    font-size: 11px;
+  }
+  .targets {
+    width: 12.5%;
+  }
+  .chat {
+    font-size: 13px;
+  }
+}
+@media (max-width: 940px) {
+  .band {
+    padding: 56px 16px;
+  }
+  .heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .diagram {
+    margin: 44px auto;
+    height: auto;
+    max-width: 440px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    font-size: 12px;
+  }
+  .diagram > svg {
+    display: none;
+  }
+  .diagram::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    border-left: 1px dashed #6b7280;
+    z-index: 0;
+  }
+  .chat,
+  .diagram > span,
+  .targets {
+    position: relative;
+    z-index: 1;
+    top: auto;
+    right: auto;
+    left: auto;
+    transform: none;
+  }
+  .chat {
+    width: 100%;
+    height: auto;
+    padding-bottom: 18px;
+  }
+  .process,
+  .runner,
+  .vault {
+    width: auto;
+    min-width: 168px;
+    padding: 0 16px;
+  }
+  .policy,
+  .inject,
+  .granted {
+    background: var(--v2-agent-vault-bg);
+    padding: 0 10px;
+    height: auto;
+    min-height: 28px;
+  }
+  .policy::before,
+  .inject::before {
+    position: static;
+  }
+  .targets {
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .targets a {
+    opacity:1;
+    width: 100%;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 680px) {
+  .features {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding-top: 32px;
+  }
+}
+
+.steps { display:grid; --unit:clamp(18px,3.2vw,40px); grid-template-columns:repeat(8,var(--unit)); grid-template-rows:repeat(2,var(--unit)) 0; position:relative; z-index:1; }
+.steps i { height:var(--unit); background:var(--v2-agent-vault-bg); }
+.steps i:last-child { background:#eee; }
+.steps[data-direction=to-light] { transform:rotate(180deg); }
+@media(max-width:940px) { .band > div { width:94%; } }

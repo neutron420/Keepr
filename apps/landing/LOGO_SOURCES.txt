@@ -1,0 +1,10 @@
+Landing page logo sources
+
+Integration PNG files in public/icons are from the Infisical frontend.
+https://github.com/Infisical/infisical/tree/main/frontend/public/images/integrations
+
+The Azure, Google Cloud, Heroku, Kubernetes, npm, Python and Rust SVGs are from Devicon.
+https://github.com/devicons/devicon/tree/master/icons
+See DEVICON_LICENSE.txt.
+
+Brand marks belong to their respective owners. They identify CLI examples and do not imply endorsement.

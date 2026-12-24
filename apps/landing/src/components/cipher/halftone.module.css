@@ -1,0 +1,112 @@
+.halftone {
+  --halftone-wave: 6s;
+  position: absolute;
+  z-index: 0;
+  display: block;
+  overflow: clip;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: calc(var(--cipher-halftone-peak, 0.42) * var(--halftone-intensity, 1));
+  color: var(--cipher-hue-tint);
+  transition: opacity var(--cipher-duration-slow, 240ms) var(--cipher-ease-fade, cubic-bezier(0.4, 0, 0.2, 1));
+}
+.halftone[data-tone="accent"] {
+  opacity: calc(var(--cipher-halftone-accent-peak, 0.85) * var(--halftone-intensity, 1));
+  color: var(--cipher-accent);
+}
+.halftone[data-tone="ink"] {
+  color: var(--cipher-ink);
+}
+.halftone[data-tone="emerald"] {
+  opacity: calc(var(--cipher-halftone-accent-peak, 0.85) * var(--halftone-intensity, 1));
+  color: var(--keepr-hue-emerald, #56a600);
+}
+.halftone[data-tone="amber"] {
+  opacity: calc(var(--cipher-halftone-accent-peak, 0.85) * var(--halftone-intensity, 1));
+  color: var(--keepr-hue-amber, #ffe601);
+}
+.halftone[data-tone="coral"] {
+  opacity: calc(var(--cipher-halftone-accent-peak, 0.85) * var(--halftone-intensity, 1));
+  color: var(--keepr-hue-coral, #f59b6c);
+}
+.layer,
+.halftone svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.halftone svg {
+  fill: currentColor;
+}
+.rest {
+  transition: opacity calc(var(--cipher-duration-slow, 240ms) * 2) var(--cipher-ease-fade, cubic-bezier(0.4, 0, 0.2, 1));
+}
+.hover {
+  opacity: 0;
+  clip-path: ellipse(var(--halftone-rest) at var(--halftone-at));
+  transition:
+    clip-path calc(var(--cipher-duration-slow, 240ms) * 4) var(--cipher-ease-fade, cubic-bezier(0.4, 0, 0.2, 1)),
+    opacity calc(var(--cipher-duration-slow, 240ms) * 2) var(--cipher-ease-fade, cubic-bezier(0.4, 0, 0.2, 1));
+}
+:global(.v2-halftone-host):is(:hover, :focus-within) .halftone {
+  opacity: calc(var(--cipher-halftone-peak-hover, 0.9) * var(--halftone-intensity, 1));
+}
+:global(.v2-halftone-host):is(:hover, :focus-within) .rest {
+  opacity: 0;
+}
+:global(.v2-halftone-host):is(:hover, :focus-within) .hover {
+  opacity: 1;
+  clip-path: ellipse(var(--halftone-grown) at var(--halftone-at));
+}
+.ambient {
+  animation: shimmer var(--halftone-wave) ease-in-out infinite;
+  will-change: opacity;
+}
+@keyframes shimmer {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hover {
+    clip-path: none;
+    transition: none;
+  }
+  .rest {
+    transition: none;
+  }
+  .ambient {
+    animation: none;
+    will-change: auto;
+  }
+}
+:has(> .halftone) {
+  position: relative;
+  isolation: isolate;
+}
+.fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  pointer-events: none;
+  opacity: var(--cipher-halftone-peak, 0.42);
+  color: var(--cipher-ink);
+}
+.fill svg {
+  display: block;
+  fill: currentColor;
+}
+.fill[data-tone="ok"] {
+  color: var(--cipher-ok-icon);
+}
+.fill[data-tone="accent"] {
+  color: var(--cipher-accent);
+}
+.fill[data-tone="neutral"] {
+  color: var(--cipher-muted);
+}
